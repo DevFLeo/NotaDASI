@@ -19,13 +19,11 @@ import ModalParecerUrgencia, { type DadosParecerUrgencia } from './ModalParecerU
 import {
   calcularUrgencia,
   obterColunaKanban,
+  obterCoresColunaKanban,
   rotuloColunaKanban,
   rotuloDecisaoParecer,
 } from '../data/kanban';
 import {
-  calcularSituacao,
-  corPorSituacao,
-  rotuloSituacao,
   type ColunaKanban,
   type Registro,
 } from '../data/registros';
@@ -129,10 +127,9 @@ const DetalheRegistro: React.FC<Props> = ({
     return null;
   }
 
-  const situacao = calcularSituacao(registro);
-  const corSituacao = corPorSituacao[situacao];
   const urgencia = calcularUrgencia(registro);
   const colunaKanban = obterColunaKanban(registro);
+  const coresKanban = obterCoresColunaKanban(colunaKanban, tema);
 
   const ePC = metricas.expandida;
   const estilos = criarEstilosDetalhe(tema, metricas, telaCheia);
@@ -203,13 +200,13 @@ const DetalheRegistro: React.FC<Props> = ({
                   style={[
                     estilos.seloStatus,
                     {
-                      backgroundColor: `${corSituacao}18`,
-                      borderColor: `${corSituacao}40`,
+                      backgroundColor: coresKanban.fundo,
+                      borderColor: coresKanban.borda,
                     },
                   ]}>
-                  <View style={[estilos.pontoStatus, { backgroundColor: corSituacao }]} />
-                  <Text style={[estilos.textoSeloStatus, { color: corSituacao }]}>
-                    {rotuloSituacao[situacao].toUpperCase()}
+                  <View style={[estilos.pontoStatus, { backgroundColor: coresKanban.principal }]} />
+                  <Text style={[estilos.textoSeloStatus, { color: coresKanban.principal }]}>
+                    {rotuloColunaKanban[colunaKanban].toUpperCase()}
                   </Text>
                 </View>
 

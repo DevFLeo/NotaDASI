@@ -1,4 +1,67 @@
+import type { Tema } from '../tema/cores';
 import type { ColunaKanban, DecisaoParecerUrgencia, Registro } from './registros';
+
+export type CoresColunaKanban = {
+  principal: string;
+  fundo: string;
+  borda: string;
+  fundoCartao: string;
+};
+
+export const corHexPorColunaKanban: Record<ColunaKanban, string> = {
+  nao_iniciado: '#64748b',
+  em_processo: '#2563eb',
+  urgencia: '#dc2626',
+  revisao: '#b45309',
+  concluido: '#0f9d63',
+};
+
+/**
+ * Paleta semântica única para todas as etapas do Kanban, respeitando o tema ativo
+ * (claro e escuro) e garantindo contraste adequado em bordas, fundos e selos.
+ */
+export const obterCoresColunaKanban = (
+  coluna: ColunaKanban,
+  tema: Tema,
+): CoresColunaKanban => {
+  switch (coluna) {
+    case 'nao_iniciado':
+      return {
+        principal: tema.textoSecundario,
+        fundo: tema.superficie,
+        borda: tema.bordaForte,
+        fundoCartao: tema.fundoElevado,
+      };
+    case 'em_processo':
+      return {
+        principal: tema.primaria,
+        fundo: tema.primariaFundo,
+        borda: `${tema.primaria}55`,
+        fundoCartao: tema.modo === 'escuro' ? 'rgba(37, 99, 235, 0.10)' : '#f5f9ff',
+      };
+    case 'urgencia':
+      return {
+        principal: tema.erro,
+        fundo: tema.erroFundo,
+        borda: `${tema.erro}66`,
+        fundoCartao: tema.modo === 'escuro' ? 'rgba(220, 38, 38, 0.10)' : '#fff7f7',
+      };
+    case 'revisao':
+      return {
+        principal: tema.alerta,
+        fundo: tema.alertaFundo,
+        borda: `${tema.alerta}66`,
+        fundoCartao: tema.modo === 'escuro' ? 'rgba(252, 211, 77, 0.08)' : '#fffbeb',
+      };
+    case 'concluido':
+      return {
+        principal: tema.sucesso,
+        fundo: tema.sucessoFundo,
+        borda: `${tema.sucesso}55`,
+        fundoCartao: tema.modo === 'escuro' ? 'rgba(110, 231, 183, 0.08)' : '#f2fbf7',
+      };
+  }
+};
 
 export type DefinicaoColunaKanban = {
   id: ColunaKanban;

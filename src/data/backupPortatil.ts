@@ -2,6 +2,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Anotacao, Campo } from './campos';
 import type { ContatoIntegrado } from './contatosIntegrados';
 import { CHAVE_CONTATOS_MANUAIS } from './useContatos';
+import { CHAVE_CONFIG_NOTIFICACOES, type ConfigNotificacoes } from './notificacoes';
+import {
+  CHAVE_CONFIG_TEMPORIZADOR,
+  CHAVE_RESPOSTAS_INFORMES,
+  normalizarConfigTemporizador,
+  type ConfigTemporizadorInformes,
+  type MapaRespostasInformes,
+} from './alertasAtualizacao';
 import type { Registro } from './registros';
 import type { AceiteExcelInfo } from './useRegistros';
 import { lerPosicoes, salvarPosicoes, type PosicoesSalvas } from '../mapa/posicoes';
@@ -23,6 +31,9 @@ export type PacoteBackupNotaDASI = {
   campos?: Campo[];
   anotacoes?: Record<string, Anotacao[]>;
   contatosManuais?: ContatoIntegrado[];
+  configNotificacoes?: ConfigNotificacoes | null;
+  configTemporizadorInformes?: ConfigTemporizadorInformes | null;
+  respostasInformes?: MapaRespostasInformes;
   posicoesMapa?: PosicoesSalvas;
 };
 
@@ -47,12 +58,27 @@ export const gerarPacoteBackup = async (params: {
   aceiteExcel?: AceiteExcelInfo | null;
   nomePlanilhaAtiva?: string;
 }): Promise<PacoteBackupNotaDASI> => {
-  const [campos, anotacoes, contatosManuais, posicoesMapa] = await Promise.all([
+  const [
+    campos,
+    anotacoes,
+    contatosManuais,
+    configNotificacoes,
+    configTemporizadorBruto,
+    respostasInformes,
+    posicoesMapa,
+  ] = await Promise.all([
     lerJsonSeguro<Campo[]>(CHAVE_CAMPOS, []),
     lerJsonSeguro<Record<string, Anotacao[]>>(CHAVE_ANOTACOES, {}),
     lerJsonSeguro<ContatoIntegrado[]>(CHAVE_CONTATOS_MANUAIS, []),
+    lerJsonSeguro<ConfigNotificacoes | null>(CHAVE_CONFIG_NOTIFICACOES, null),
+    lerJsonSeguro<ConfigTemporizadorInformes | null>(CHAVE_CONFIG_TEMPORIZADOR, null),
+    lerJsonSeguro<MapaRespostasInformes>(CHAVE_RESPOSTAS_INFORMES, {}),
     lerPosicoes(),
   ]);
+
+  const configTemporizadorInformes = configTemporizadorBruto
+    ? normalizarConfigTemporizador(configTemporizadorBruto)
+    : null;
 
   // Limpa campos internos transitorios (ex: _stamp) antes de exportar
   const registrosLimpos: Registro[] = params.registros.map((r) => {
@@ -73,6 +99,9 @@ export const gerarPacoteBackup = async (params: {
     campos,
     anotacoes,
     contatosManuais,
+    configNotificacoes,
+    configTemporizadorInformes,
+    respostasInformes,
     posicoesMapa,
   };
 };
@@ -129,6 +158,37 @@ export const lerERestaurarBackupJson = async (
   // Restaura contatos manuais se presentes
   if (Array.isArray(parsed?.contatosManuais)) {
     await AsyncStorage.setItem(CHAVE_CONTATOS_MANUAIS, JSON.stringify(parsed.contatosManuais)).catch(() => {});
+  }
+
+  // Restaura configurações de notificações se presentes
+  if (parsed?.configNotificacoes && typeof parsed.configNotificacoes === 'object') {
+    await AsyncStorage.setItem(
+      CHAVE_CONFIG_NOTIFICACOES,
+      JSON.stringify(parsed.configNotificacoes),
+    ).catch(() => {});
+  }
+
+  // Restaura configuração do temporizador de informes e respostas se presentes
+  if (
+    parsed?.configTemporizadorInformes &&
+    typeof parsed.configTemporizadorInformes === 'object' &&
+    !Array.isArray(parsed.configTemporizadorInformes)
+  ) {
+    const normalizada = normalizarConfigTemporizador(parsed.configTemporizadorInformes);
+    await AsyncStorage.setItem(
+      CHAVE_CONFIG_TEMPORIZADOR,
+      JSON.stringify(normalizada),
+    ).catch(() => {});
+  }
+  if (
+    parsed?.respostasInformes &&
+    typeof parsed.respostasInformes === 'object' &&
+    !Array.isArray(parsed.respostasInformes)
+  ) {
+    await AsyncStorage.setItem(
+      CHAVE_RESPOSTAS_INFORMES,
+      JSON.stringify(parsed.respostasInformes),
+    ).catch(() => {});
   }
 
   // Restaura posicoes do mapa mental se presentes

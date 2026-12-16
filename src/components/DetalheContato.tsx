@@ -8,18 +8,40 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
-import type { ContatoIntegrado } from '../data/contatosIntegrados';
+import {
+  calcularTempoSemAtualizacao,
+  type InformeAtualizacao,
+} from '../data/alertasAtualizacao';
+import type { ContatoIntegrado, NovoContatoManual } from '../data/contatosIntegrados';
 import type { Registro } from '../data/registros';
 import { useMetricas, useTema } from '../tema/ThemeContext';
 import type { Tema } from '../tema/cores';
+import { useSafeAreaSegura } from '../tema/responsivo';
 import ContatoProtegido from './ContatoProtegido';
 
 type Props = {
   contato: ContatoIntegrado | null;
   aoFechar: () => void;
   aoAbrirRegistroSig?: (registro: Registro) => void;
+  statusInforme?: InformeAtualizacao | null;
+  prazoAtencaoMeses?: number;
+  aoConfirmarAtualizado?: (contato: ContatoIntegrado) => void;
+  aoAtualizarContatoSig?: (
+    registroIds: string[],
+    dados: {
+      nome?: string;
+      cargo?: string;
+      email?: string;
+      telefone?: string;
+      ramal?: string;
+    },
+  ) => void;
+  aoAtualizarContatoManual?: (id: string, dados: NovoContatoManual) => void;
+  aoRegistrarCiencia?: (informe: InformeAtualizacao) => void;
+  aoSinalizarDesatualizado?: (informe: InformeAtualizacao) => void;
 };
 
 const extrairDigitosTelefone = (telefone: string): string => telefone.replace(/[^\d+]/g, '');
@@ -32,17 +54,96 @@ const copiarTextoSilencioso = (texto: string) => {
   }
 };
 
-const DetalheContato: React.FC<Props> = ({ contato, aoFechar, aoAbrirRegistroSig }) => {
+const DetalheContato: React.FC<Props> = ({
+  contato,
+  aoFechar,
+  aoAbrirRegistroSig,
+  statusInforme,
+  prazoAtencaoMeses,
+  aoConfirmarAtualizado,
+  aoAtualizarContatoSig,
+  aoAtualizarContatoManual,
+  aoRegistrarCiencia,
+  aoSinalizarDesatualizado,
+}) => {
   const tema = useTema();
   const metricas = useMetricas();
-  const estilos = useMemo(() => criarEstilos(tema, metricas.expandida), [tema, metricas.expandida]);
+  const insets = useSafeAreaSegura();
+  const estilos = useMemo(
+    () => criarEstilos(tema, metricas.expandida, insets.top, insets.bottom),
+    [tema, metricas.expandida, insets.top, insets.bottom],
+  );
   const [copiadoCampo, setCopiadoCampo] = useState<string | null>(null);
+  const [editandoCanais, setEditandoCanais] = useState(false);
+  const [telefoneInput, setTelefoneInput] = useState('');
+  const [ramalInput, setRamalInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [feedbackStatus, setFeedbackStatus] = useState('');
 
   useEffect(() => {
     setCopiadoCampo(null);
-  }, [contato?.id]);
+    setEditandoCanais(false);
+    setFeedbackStatus('');
+    setTelefoneInput(contato?.telefone ?? '');
+    setRamalInput(contato?.ramal ?? '');
+    setEmailInput(contato?.email ?? '');
+  }, [contato?.id, contato?.telefone, contato?.ramal, contato?.email]);
+
+  const tempoCalculado = useMemo(
+    () => calcularTempoSemAtualizacao(contato?.atualizadoEm || contato?.criadoEm),
+    [contato?.atualizadoEm, contato?.criadoEm],
+  );
 
   if (!contato) return null;
+
+  const rotuloIdadeContato = statusInforme?.tempoSemAtualizacaoRotulo ?? tempoCalculado.rotulo;
+  const sinalizadoDesatualizado =
+    statusInforme?.motivo === 'contato_sinalizado' ||
+    statusInforme?.resposta?.status === 'possivel_desatualizado';
+  const podeEditarCanais = Boolean(
+    (contato.origem === 'sig' && aoAtualizarContatoSig && contato.competenciasVinculadas.length > 0) ||
+      (contato.origem === 'manual' && aoAtualizarContatoManual),
+  );
+
+  const salvarCanaisRapidos = () => {
+    const telefone = telefoneInput.trim() || undefined;
+    const ramal = ramalInput.trim() || undefined;
+    const email = emailInput.trim() || undefined;
+
+    if (contato.origem === 'sig' && aoAtualizarContatoSig) {
+      const ids = contato.competenciasVinculadas.map((c) => c.id);
+      if (ids.length > 0) {
+        aoAtualizarContatoSig(ids, {
+          nome: contato.nome,
+          cargo: contato.cargo,
+          telefone,
+          ramal,
+          email,
+        });
+      }
+    } else if (contato.origem === 'manual' && aoAtualizarContatoManual) {
+      aoAtualizarContatoManual(contato.id, {
+        nome: contato.nome,
+        cargo: contato.cargo,
+        secretaria: contato.secretaria,
+        departamento: contato.departamento,
+        setorSigla: contato.setorSigla,
+        setor: contato.setor,
+        observacao: contato.observacao,
+        telefone,
+        ramal,
+        email,
+      });
+    }
+
+    setEditandoCanais(false);
+    setFeedbackStatus('Canais e data de atualização salvos agora.');
+  };
+
+  const confirmarAgora = () => {
+    aoConfirmarAtualizado?.(contato);
+    setFeedbackStatus('Contato confirmado como atualizado agora.');
+  };
 
   const copiarComFeedback = (valor: string, chave: string) => {
     copiarTextoSilencioso(valor);
@@ -66,6 +167,7 @@ const DetalheContato: React.FC<Props> = ({ contato, aoFechar, aoAbrirRegistroSig
     <Modal
       visible
       transparent
+      statusBarTranslucent
       animationType={Platform.OS === 'web' ? 'none' : 'slide'}
       onRequestClose={aoFechar}>
       <View style={estilos.fundo}>
@@ -207,6 +309,127 @@ const DetalheContato: React.FC<Props> = ({ contato, aoFechar, aoAbrirRegistroSig
               {contato.contatoPessoal ? <ContatoProtegido contato={contato.contatoPessoal} /> : null}
             </View>
 
+            {/* Status de atualização do contato e edição rápida */}
+            <View style={estilos.cardSecao}>
+              <Text style={estilos.tituloSecao}>STATUS DE ATUALIZAÇÃO DO CONTATO</Text>
+              <Text style={estilos.valorCampo}>
+                Última verificação: {rotuloIdadeContato}
+                {prazoAtencaoMeses ? ` · Prazo de atenção: ${prazoAtencaoMeses} meses` : ''}
+              </Text>
+
+              {sinalizadoDesatualizado ? (
+                <View style={estilos.avisoDesatualizado}>
+                  <Text style={estilos.textoAvisoDesatualizado}>
+                    Marcado como possível desatualizado. Revise os canais abaixo ou confirme se os dados permanecem vigentes.
+                  </Text>
+                </View>
+              ) : null}
+
+              {statusInforme?.mensagem && !sinalizadoDesatualizado ? (
+                <Text style={estilos.mensagemStatusInforme}>{statusInforme.mensagem}</Text>
+              ) : null}
+
+              {feedbackStatus ? (
+                <Text style={estilos.feedbackCopiado}>{feedbackStatus}</Text>
+              ) : null}
+
+              <View style={estilos.faixaAcoesStatus}>
+                {aoConfirmarAtualizado ? (
+                  <Pressable
+                    onPress={confirmarAgora}
+                    accessibilityRole="button"
+                    style={estilos.botaoConfirmarAtualizado}>
+                    <Text style={estilos.textoBotaoConfirmarAtualizado}>
+                      Confirmar atualizado agora
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {podeEditarCanais ? (
+                  <Pressable
+                    onPress={() => {
+                      setFeedbackStatus('');
+                      setEditandoCanais((atual) => !atual);
+                    }}
+                    accessibilityRole="button"
+                    style={estilos.botaoSecundarioStatus}>
+                    <Text style={estilos.textoBotaoSecundarioStatus}>
+                      {editandoCanais ? 'Cancelar edição' : 'Editar canais'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {statusInforme?.pendente && aoRegistrarCiencia ? (
+                  <Pressable
+                    onPress={() => {
+                      aoRegistrarCiencia(statusInforme);
+                      setFeedbackStatus('Ciência registrada para este contato.');
+                    }}
+                    accessibilityRole="button"
+                    style={estilos.botaoSecundarioStatus}>
+                    <Text style={estilos.textoBotaoSecundarioStatus}>Dar ciência</Text>
+                  </Pressable>
+                ) : null}
+
+                {statusInforme &&
+                statusInforme.motivo !== 'contato_sinalizado' &&
+                aoSinalizarDesatualizado ? (
+                  <Pressable
+                    onPress={() => {
+                      aoSinalizarDesatualizado(statusInforme);
+                      setFeedbackStatus('Contato sinalizado como possível desatualizado.');
+                    }}
+                    accessibilityRole="button"
+                    style={estilos.botaoAlertaStatus}>
+                    <Text style={estilos.textoBotaoAlertaStatus}>Possível desatualizado</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {editandoCanais ? (
+                <View style={estilos.formEdicaoRapida}>
+                  <Text style={estilos.rotuloCampo}>Telefone</Text>
+                  <TextInput
+                    value={telefoneInput}
+                    onChangeText={setTelefoneInput}
+                    placeholder="(69) 0000-0000"
+                    placeholderTextColor={tema.textoTerciario}
+                    accessibilityLabel="Editar telefone do contato"
+                    style={estilos.inputCanal}
+                  />
+
+                  <Text style={estilos.rotuloCampo}>Ramal</Text>
+                  <TextInput
+                    value={ramalInput}
+                    onChangeText={setRamalInput}
+                    placeholder="Ex.: 1234"
+                    placeholderTextColor={tema.textoTerciario}
+                    accessibilityLabel="Editar ramal do contato"
+                    style={estilos.inputCanal}
+                  />
+
+                  <Text style={estilos.rotuloCampo}>E-mail</Text>
+                  <TextInput
+                    value={emailInput}
+                    onChangeText={setEmailInput}
+                    placeholder="setor@portovelho.ro.gov.br"
+                    placeholderTextColor={tema.textoTerciario}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    accessibilityLabel="Editar e-mail do contato"
+                    style={estilos.inputCanal}
+                  />
+
+                  <Pressable
+                    onPress={salvarCanaisRapidos}
+                    accessibilityRole="button"
+                    style={estilos.botaoSalvarCanais}>
+                    <Text style={estilos.textoBotaoSalvarCanais}>Salvar canais</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+
             {contato.observacao ? (
               <View style={estilos.cardSecao}>
                 <Text style={estilos.tituloSecao}>OBSERVAÇÃO</Text>
@@ -255,7 +478,7 @@ const DetalheContato: React.FC<Props> = ({ contato, aoFechar, aoAbrirRegistroSig
   );
 };
 
-const criarEstilos = (tema: Tema, ePC: boolean) =>
+const criarEstilos = (tema: Tema, ePC: boolean, topoInset: number, baixoInset: number) =>
   StyleSheet.create({
     fundo: {
       flex: 1,
@@ -263,11 +486,12 @@ const criarEstilos = (tema: Tema, ePC: boolean) =>
       justifyContent: ePC ? 'center' : 'flex-end',
       alignItems: 'center',
       padding: ePC ? 24 : 0,
+      paddingTop: ePC ? 24 : topoInset + 8,
     },
     painel: {
       width: '100%',
       maxWidth: ePC ? 560 : undefined,
-      maxHeight: ePC ? '86%' : '90%',
+      maxHeight: ePC ? '86%' : '92%',
       backgroundColor: tema.fundo,
       borderRadius: ePC ? 20 : 22,
       borderBottomLeftRadius: ePC ? 20 : 0,
@@ -296,9 +520,9 @@ const criarEstilos = (tema: Tema, ePC: boolean) =>
     textoBadgeManual: { color: tema.sucesso },
     subtituloTopo: { fontSize: 12, fontWeight: '700', color: tema.textoTerciario, flexShrink: 1 },
     botaoFecharTopo: {
-      width: 34,
-      height: 34,
-      borderRadius: 8,
+      width: 44,
+      height: 44,
+      borderRadius: 10,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: tema.superficie,
@@ -374,6 +598,109 @@ const criarEstilos = (tema: Tema, ePC: boolean) =>
     },
     textoBotaoSecundarioCanal: { fontSize: 12, fontWeight: '700', color: tema.texto },
     semCanal: { fontSize: 12, color: tema.textoSecundario, fontStyle: 'italic' },
+    avisoDesatualizado: {
+      marginTop: 8,
+      padding: 10,
+      borderRadius: 10,
+      backgroundColor: tema.alertaFundo,
+      borderWidth: 1,
+      borderColor: tema.alerta,
+    },
+    textoAvisoDesatualizado: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: tema.alerta,
+      lineHeight: 17,
+    },
+    mensagemStatusInforme: {
+      fontSize: 12,
+      color: tema.textoSecundario,
+      marginTop: 6,
+      lineHeight: 17,
+    },
+    faixaAcoesStatus: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginTop: 10,
+    },
+    botaoConfirmarAtualizado: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      backgroundColor: tema.primaria,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    textoBotaoConfirmarAtualizado: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: '#ffffff',
+    },
+    botaoSecundarioStatus: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.borda,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    textoBotaoSecundarioStatus: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: tema.texto,
+    },
+    botaoAlertaStatus: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      backgroundColor: tema.alertaFundo,
+      borderWidth: 1,
+      borderColor: tema.alerta,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    textoBotaoAlertaStatus: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: tema.alerta,
+    },
+    formEdicaoRapida: {
+      marginTop: 12,
+      padding: 12,
+      borderRadius: 10,
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.borda,
+      gap: 6,
+    },
+    inputCanal: {
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 8,
+      backgroundColor: tema.fundoElevado,
+      borderWidth: 1,
+      borderColor: tema.borda,
+      color: tema.texto,
+      fontSize: 13,
+      marginBottom: 4,
+    },
+    botaoSalvarCanais: {
+      minHeight: 44,
+      marginTop: 4,
+      borderRadius: 10,
+      backgroundColor: tema.primaria,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    textoBotaoSalvarCanais: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: '#ffffff',
+    },
     listaComp: { gap: 6 },
     itemComp: {
       flexDirection: 'row',
@@ -389,7 +716,9 @@ const criarEstilos = (tema: Tema, ePC: boolean) =>
     textoItemComp: { flex: 1, fontSize: 12, color: tema.textoSecundario, lineHeight: 16 },
     linkAbrir: { fontSize: 11, fontWeight: '700', color: tema.primaria },
     rodape: {
-      padding: 14,
+      paddingHorizontal: 14,
+      paddingTop: 14,
+      paddingBottom: ePC ? 14 : Math.max(14, baixoInset + 10),
       borderTopWidth: 1,
       borderTopColor: tema.borda,
       backgroundColor: tema.fundoElevado,

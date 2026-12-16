@@ -151,3 +151,6 @@ export const Clipboard = {
  * que src/native/NotaBuscaRapida.ts caia no fallback em JS puro que ele já tem.
  */
 export const NativeModules: Record<string, unknown> = {};
+
+/** Stub web para evitar avisos de bundler ao acessar RN.PermissionsAndroid no código compartilhado. */
+export const PermissionsAndroid: undefined = undefined;

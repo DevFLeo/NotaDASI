@@ -177,3 +177,22 @@ export const IconeUpload: React.FC<PropsIcone> = ({ tamanho = 18, cor }) => (
     <Path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M12 4v11M8 8l4-4 4 4" stroke={cor} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
   </Svg>
 );
+
+/** Sino — configuração e alertas de notificação. */
+export const IconeSino: React.FC<PropsIcone> = ({ tamanho = 18, cor }) => (
+  <Svg width={tamanho} height={tamanho} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M18 8.5a6 6 0 1 0-12 0c0 5.5-2 7.5-2 7.5h16s-2-2-2-7.5Z"
+      stroke={cor}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M10.2 19a2 2 0 0 0 3.6 0"
+      stroke={cor}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+    />
+  </Svg>
+);

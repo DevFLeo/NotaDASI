@@ -4,6 +4,7 @@ import {
   COLUNAS_KANBAN,
   calcularUrgencia,
   obterColunaKanban,
+  obterCoresColunaKanban,
   rotuloColunaKanban,
   type AvaliacaoUrgencia,
 } from '../data/kanban';
@@ -31,21 +32,6 @@ type ItemKanban = {
 
 const resumir = (texto: string, limite: number): string =>
   texto.length <= limite ? texto : `${texto.slice(0, limite).trimEnd()}...`;
-
-const corDaColuna = (coluna: ColunaKanban, tema: Tema): { principal: string; fundo: string } => {
-  switch (coluna) {
-    case 'nao_iniciado':
-      return { principal: tema.textoSecundario, fundo: tema.superficie };
-    case 'em_processo':
-      return { principal: tema.primaria, fundo: tema.primariaFundo };
-    case 'urgencia':
-      return { principal: tema.erro, fundo: tema.erroFundo };
-    case 'revisao':
-      return { principal: tema.alerta, fundo: tema.alertaFundo };
-    case 'concluido':
-      return { principal: tema.sucesso, fundo: tema.sucessoFundo };
-  }
-};
 
 const QuadroKanban: React.FC<Props> = ({
   registros,
@@ -89,9 +75,9 @@ const QuadroKanban: React.FC<Props> = ({
     [colunaFocada],
   );
 
-  // No celular, ajusta a largura da coluna para caber na tela deixando uma "espiada" da próxima
-  const larguraColuna = metricas.compacta
-    ? Math.min(Math.max(Math.round(metricas.largura - 56), 256), 312)
+  // No celular (A54 360-384dp, S25 Edge 384-412dp), ajusta a largura da coluna deixando espiada da próxima
+  const larguraColuna = metricas.eCelular
+    ? Math.min(Math.max(Math.round(metricas.largura - 48), 276), 348)
     : 296;
   const estiloLarguraColuna = useMemo(
     () => (colunaFocada === 'todas' ? { width: larguraColuna } : estilos.colunaCheia),
@@ -106,7 +92,7 @@ const QuadroKanban: React.FC<Props> = ({
   const renderizarColunas = () =>
     colunasVisiveis.map((col) => {
       const itens = grupos[col.id];
-      const cores = corDaColuna(col.id, tema);
+      const cores = obterCoresColunaKanban(col.id, tema);
 
       return (
         <View key={col.id} style={[estilos.coluna, estiloLarguraColuna]}>
@@ -158,7 +144,10 @@ const QuadroKanban: React.FC<Props> = ({
                       : {})}
                     style={({ pressed }) => [
                       estilos.card,
-                      col.id === 'urgencia' && { borderColor: `${tema.erro}66` },
+                      {
+                        borderColor: cores.borda,
+                        backgroundColor: cores.fundoCartao,
+                      },
                       pressed && estilos.cardPressionado,
                     ]}>
                     {/* Topo do Card: Unidade + Índice de Urgência / SEI */}
@@ -384,7 +373,7 @@ const QuadroKanban: React.FC<Props> = ({
         {COLUNAS_KANBAN.map((col) => {
           const total = grupos[col.id].length;
           const ativo = colunaFocada === col.id;
-          const cores = corDaColuna(col.id, tema);
+          const cores = obterCoresColunaKanban(col.id, tema);
           return (
             <Pressable
               key={col.id}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -19,6 +19,7 @@ import { registroEmBranco, type ComentarioRegistro, type NovoRegistro } from '..
 import { useArrastarParaFechar } from '../hooks/useArrastarParaFechar';
 import { useMetricas, useTema } from '../tema/ThemeContext';
 import type { Tema } from '../tema/cores';
+import { useSafeAreaSegura } from '../tema/responsivo';
 
 type Props = {
   visivel: boolean;
@@ -59,6 +60,7 @@ const FormularioRegistro: React.FC<Props> = ({
 }) => {
   const tema = useTema();
   const metricas = useMetricas();
+  const insets = useSafeAreaSegura();
   const { contaAtual } = useSessao();
   const { gesto, estiloArrasto, deslocY, telaCheia, alternarTelaCheia } = useArrastarParaFechar(aoCancelar);
 
@@ -68,8 +70,6 @@ const FormularioRegistro: React.FC<Props> = ({
 
   // Perfil Chefe do DGEO em registro existente não pode sobrescrever tabelas do DASI
   const eChefeDgeo = contaAtual?.papel === 'gerente';
-  const eSecretaria = contaAtual?.papel === 'secretario';
-  const eDasi = contaAtual?.papel === 'dasi' || (!eChefeDgeo && !eSecretaria);
   const edicaoBloqueada = eChefeDgeo && tituloModal.includes('Editar');
 
   useEffect(() => {
@@ -103,7 +103,7 @@ const FormularioRegistro: React.FC<Props> = ({
     }));
   };
 
-  const confirmarSalvar = () => {
+  const confirmarSalvar = useCallback(() => {
     if (edicaoBloqueada) {
       if (novoComentario.trim() && aoAdicionarComentario) {
         aoAdicionarComentario(novoComentario.trim(), seiComentario.trim() || undefined);
@@ -158,7 +158,16 @@ const FormularioRegistro: React.FC<Props> = ({
     setNovoComentario('');
     setSeiComentario('');
     aoSalvar(dadosComAuditoria);
-  };
+  }, [
+    edicaoBloqueada,
+    novoComentario,
+    seiComentario,
+    aoAdicionarComentario,
+    aoCancelar,
+    dados,
+    contaAtual,
+    aoSalvar,
+  ]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !visivel) return;
@@ -176,23 +185,13 @@ const FormularioRegistro: React.FC<Props> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    visivel,
-    aoCancelar,
-    dados,
-    edicaoBloqueada,
-    novoComentario,
-    seiComentario,
-    aoAdicionarComentario,
-    contaAtual,
-    aoSalvar,
-  ]);
+  }, [visivel, aoCancelar, confirmarSalvar]);
 
-  const estilos = criarEstilos(tema, metricas, telaCheia);
+  const estilos = criarEstilos(tema, metricas, telaCheia, insets.top, insets.bottom);
   const estilosBase = criarEstilosBase(tema);
 
   return (
-    <Modal visible={visivel} animationType="slide" transparent onRequestClose={aoCancelar}>
+    <Modal visible={visivel} animationType="slide" transparent statusBarTranslucent onRequestClose={aoCancelar}>
       <GestureHandlerRootView style={estilos.fundo}>
         <Animated.View style={[estilos.wrapperAnimado, estiloArrasto]}>
           <KeyboardAvoidingView
@@ -707,7 +706,13 @@ const criarEstilosBase = (tema: Tema) =>
     textoChipBooleano: { color: tema.texto, fontSize: 12, fontWeight: '700' },
   });
 
-const criarEstilos = (tema: Tema, metricas: ReturnType<typeof useMetricas>, telaCheia: boolean) => {
+const criarEstilos = (
+  tema: Tema,
+  metricas: ReturnType<typeof useMetricas>,
+  telaCheia: boolean,
+  topoInset: number,
+  baixoInset: number,
+) => {
   const ePC = metricas.expandida;
 
   return StyleSheet.create({
@@ -717,6 +722,7 @@ const criarEstilos = (tema: Tema, metricas: ReturnType<typeof useMetricas>, tela
       alignItems: ePC ? 'center' : 'stretch',
       backgroundColor: tema.overlay,
       padding: ePC ? 20 : 0,
+      paddingTop: ePC ? 20 : telaCheia ? topoInset : topoInset + 8,
     },
     wrapperAnimado: {
       width: ePC ? '92%' : '100%',
@@ -808,7 +814,8 @@ const criarEstilos = (tema: Tema, metricas: ReturnType<typeof useMetricas>, tela
       flexDirection: 'row',
       gap: 10,
       paddingHorizontal: 22,
-      paddingVertical: 14,
+      paddingTop: 14,
+      paddingBottom: ePC ? 14 : Math.max(14, baixoInset + 10),
       borderTopWidth: 1,
       borderTopColor: tema.borda,
       backgroundColor: tema.fundoElevado,

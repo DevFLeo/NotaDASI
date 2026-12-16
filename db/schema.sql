@@ -35,8 +35,9 @@ CREATE TABLE IF NOT EXISTS notadasi.registros (
     responsavel                     TEXT NOT NULL,
     cargo                           TEXT NOT NULL,
 
-    -- Competência avaliada
+    -- Competência avaliada e vínculo com Processo SEI
     competencia                     TEXT NOT NULL,
+    numero_sei                      TEXT,
 
     -- Atendimento pelo SIG (NULL = não respondido / "-", igual ao app)
     sistema_atende                  BOOLEAN,
@@ -68,6 +69,12 @@ CREATE TABLE IF NOT EXISTS notadasi.registros (
     contato_pessoal_email           TEXT,
     contato_pessoal_telefone        TEXT,
 
+    -- Gestão de Fluxo Kanban e Continuidade
+    kanban_coluna_manual            TEXT, -- 'nao_iniciado', 'em_processo', 'urgencia', 'revisao', 'concluido'
+    kanban_responsavel_continuidade TEXT,
+    kanban_atualizado_em            TIMESTAMPTZ,
+    kanban_atualizado_por           TEXT,
+
     favorito                        BOOLEAN NOT NULL DEFAULT false,
 
     -- Metadados de Autoria (DASI como trabalhador prioritário)
@@ -84,6 +91,7 @@ CREATE TABLE IF NOT EXISTS notadasi.registros (
 
 CREATE INDEX IF NOT EXISTS idx_registros_setor_sigla ON notadasi.registros (setor_sigla);
 CREATE INDEX IF NOT EXISTS idx_registros_departamento_sigla ON notadasi.registros (departamento_sigla);
+CREATE INDEX IF NOT EXISTS idx_registros_numero_sei ON notadasi.registros (numero_sei) WHERE numero_sei IS NOT NULL;
 
 -- 2. TABELA DE AUDITORIA COMPULSÓRIA (Ações do DASI e Administradores)
 -- Toda inserção, alteração ou exclusão feita nas tabelas principais gera um log imutável.
@@ -113,13 +121,31 @@ CREATE TABLE IF NOT EXISTS notadasi.comentarios_registros (
     nome                TEXT NOT NULL,
     papel               TEXT NOT NULL, -- 'gerente', 'secretario', 'dasi'
     destinatario        TEXT NOT NULL DEFAULT 'todos', -- 'dasi', 'gerente', 'secretario', 'todos'
+    numero_sei          TEXT,
     texto               TEXT NOT NULL,
     data_hora           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_comentarios_registro ON notadasi.comentarios_registros (registro_id, data_hora ASC);
 
--- 4. TABELA DE ANOTAÇÕES DE USO PESSOAL (Secretaria)
+-- 4. TABELA DE PARECERES DE URGÊNCIA DO QUADRO KANBAN
+-- Registra as decisões formais tomadas sobre competências em situação de Urgência.
+CREATE TABLE IF NOT EXISTS notadasi.pareceres_urgencia (
+    id                          TEXT PRIMARY KEY,
+    registro_id                 TEXT NOT NULL REFERENCES notadasi.registros(id) ON DELETE CASCADE,
+    usuario                     TEXT NOT NULL,
+    nome                        TEXT NOT NULL,
+    papel                       TEXT NOT NULL,
+    decisao                     TEXT NOT NULL, -- 'concluido', 'revisao', 'em_processo'
+    parecer                     TEXT NOT NULL,
+    responsavel_continuidade    TEXT,
+    numero_sei                  TEXT,
+    data_hora                   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pareceres_urgencia_registro ON notadasi.pareceres_urgencia (registro_id, data_hora DESC);
+
+-- 5. TABELA DE ANOTAÇÕES DE USO PESSOAL (Secretaria)
 -- Regra de Negócio: Secretaria pode criar notas de uso pessoal / minutas privativas
 CREATE TABLE IF NOT EXISTS notadasi.notas_pessoais (
     id                  BIGSERIAL PRIMARY KEY,
@@ -130,7 +156,7 @@ CREATE TABLE IF NOT EXISTS notadasi.notas_pessoais (
     UNIQUE (usuario_id, registro_id)
 );
 
--- 5. TABELA DE AMBIENTES / COFRES (Campos livres criados pelo Chefe do DGEO ou DASI)
+-- 6. TABELA DE AMBIENTES / COFRES (Campos livres criados pelo Chefe do DGEO ou DASI)
 CREATE TABLE IF NOT EXISTS notadasi.ambientes (
     id                  TEXT PRIMARY KEY,
     nome                TEXT NOT NULL,
@@ -139,6 +165,39 @@ CREATE TABLE IF NOT EXISTS notadasi.ambientes (
     criado_por_papel    TEXT NOT NULL,
     formulario          JSONB NOT NULL,
     criado_em           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 7. TABELA DE DIRETÓRIO DE CONTATOS INSTITUCIONAIS MANUAIS (Complementares ao SIG)
+CREATE TABLE IF NOT EXISTS notadasi.contatos_manuais (
+    id                  TEXT PRIMARY KEY,
+    nome                TEXT NOT NULL,
+    cargo               TEXT NOT NULL DEFAULT '',
+    secretaria          TEXT NOT NULL,
+    departamento        TEXT NOT NULL DEFAULT '',
+    setor_sigla         TEXT NOT NULL DEFAULT '',
+    setor               TEXT NOT NULL DEFAULT '',
+    email               TEXT,
+    telefone            TEXT,
+    ramal               TEXT,
+    observacao          TEXT,
+    criado_em           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    atualizado_em       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_contatos_manuais_secretaria ON notadasi.contatos_manuais (secretaria);
+
+-- 8. TABELA DE TERMOS DE ACEITE DE CONFORMIDADE DA PLANILHA EXCEL
+CREATE TABLE IF NOT EXISTS notadasi.aceites_planilha (
+    id                  BIGSERIAL PRIMARY KEY,
+    usuario             TEXT NOT NULL,
+    nome                TEXT NOT NULL,
+    papel               TEXT NOT NULL,
+    total_registros     INTEGER NOT NULL,
+    total_conformes     INTEGER NOT NULL,
+    total_com_quebra    INTEGER NOT NULL,
+    taxa_conformidade   INTEGER NOT NULL,
+    justificativa       TEXT NOT NULL,
+    data_hora           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Trigger para manter atualizado_em atualizado automaticamente
@@ -198,6 +257,25 @@ BEGIN
             'Novo registro criado no sistema',
             to_jsonb(NEW)
         );
+    ELSIF TG_OP = 'DELETE' THEN
+        INSERT INTO notadasi.auditoria_registros (
+            registro_id,
+            usuario,
+            nome,
+            papel,
+            acao,
+            detalhes,
+            dados_anteriores
+        ) VALUES (
+            OLD.id,
+            COALESCE(OLD.atualizado_por_usuario, OLD.criado_por_usuario, 'DASI'),
+            COALESCE(OLD.atualizado_por_nome, OLD.criado_por_nome, 'DASI'),
+            COALESCE(OLD.atualizado_por_papel, OLD.criado_por_papel, 'dasi'),
+            'EXCLUSAO',
+            'Registro excluído do sistema',
+            to_jsonb(OLD)
+        );
+        RETURN OLD;
     END IF;
     RETURN NEW;
 END;
@@ -205,6 +283,6 @@ $$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS trg_registros_auditoria ON notadasi.registros;
 CREATE TRIGGER trg_registros_auditoria
-    AFTER INSERT OR UPDATE ON notadasi.registros
+    AFTER INSERT OR UPDATE OR DELETE ON notadasi.registros
     FOR EACH ROW
     EXECUTE FUNCTION notadasi.gravar_auditoria();

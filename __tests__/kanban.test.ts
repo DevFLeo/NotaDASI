@@ -2,9 +2,12 @@ import {
   COLUNAS_KANBAN,
   calcularColunaKanbanAutomatica,
   calcularUrgencia,
+  corHexPorColunaKanban,
   normalizarNumeroSei,
   obterColunaKanban,
+  obterCoresColunaKanban,
 } from '../src/data/kanban';
+import { temaClaro, temaEscuro } from '../src/tema/cores';
 import {
   registroEmBranco,
   registrosExemplo,
@@ -165,5 +168,35 @@ describe('Número do SEI opcional e busca', () => {
     expect(texto).toContain('00600-00012345/2026-01');
     expect(texto).toContain('00600-00099999/2026-88');
     expect(texto).toContain('Coordenação DGEO');
+  });
+});
+
+describe('Cores unificadas do Kanban para cards', () => {
+  test('obterCoresColunaKanban e corHexPorColunaKanban cobrem as 5 etapas nos temas claro e escuro', () => {
+    const principaisClaro = new Set<string>();
+    const principaisEscuro = new Set<string>();
+
+    for (const col of COLUNAS_KANBAN) {
+      expect(corHexPorColunaKanban[col.id]).toMatch(/^#[0-9a-f]{6}$/i);
+
+      const claro = obterCoresColunaKanban(col.id, temaClaro);
+      const escuro = obterCoresColunaKanban(col.id, temaEscuro);
+
+      expect(claro.principal).toBeTruthy();
+      expect(claro.fundo).toBeTruthy();
+      expect(claro.borda).toBeTruthy();
+      expect(claro.fundoCartao).toBeTruthy();
+
+      expect(escuro.principal).toBeTruthy();
+      expect(escuro.fundo).toBeTruthy();
+      expect(escuro.borda).toBeTruthy();
+      expect(escuro.fundoCartao).toBeTruthy();
+
+      principaisClaro.add(claro.principal);
+      principaisEscuro.add(escuro.principal);
+    }
+
+    expect(principaisClaro.size).toBe(5);
+    expect(principaisEscuro.size).toBe(5);
   });
 });

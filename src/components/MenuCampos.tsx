@@ -24,6 +24,7 @@ import {
 import { useArrastarParaFechar } from '../hooks/useArrastarParaFechar';
 import { useTema } from '../tema/ThemeContext';
 import type { Tema } from '../tema/cores';
+import { useSafeAreaSegura } from '../tema/responsivo';
 import { IconeX } from '../tema/Icones';
 
 type Props = {
@@ -71,8 +72,9 @@ const MenuCampos: React.FC<Props> = ({
   embutido = false,
 }) => {
   const tema = useTema();
+  const insets = useSafeAreaSegura();
   const { gesto, estiloArrasto, deslocY, telaCheia, alternarTelaCheia } = useArrastarParaFechar(aoFechar);
-  const estilos = criarEstilos(tema, telaCheia);
+  const estilos = criarEstilos(tema, telaCheia, insets.top, insets.bottom);
   const [edicao, setEdicao] = useState<Edicao>(null);
 
   useEffect(() => {
@@ -197,7 +199,7 @@ const MenuCampos: React.FC<Props> = ({
         // os dois dividiriam os mesmos 35% e nenhum caberia.
         visivel && edicao === null ? <View style={estilos.painelEmbutido}>{conteudo}</View> : null
       ) : (
-        <Modal visible={visivel} animationType="slide" transparent onRequestClose={aoFechar}>
+        <Modal visible={visivel} animationType="slide" transparent statusBarTranslucent onRequestClose={aoFechar}>
           <GestureHandlerRootView style={estilos.fundo}>
             <Animated.View
               style={[
@@ -260,8 +262,9 @@ const EditorDeCampo: React.FC<{
   embutido: boolean;
 }> = ({ edicao, aoCancelar, aoConfirmar, embutido }) => {
   const tema = useTema();
+  const insets = useSafeAreaSegura();
   const { gesto, estiloArrasto, deslocY, telaCheia, alternarTelaCheia } = useArrastarParaFechar(aoCancelar);
-  const estilos = criarEstilos(tema, telaCheia);
+  const estilos = criarEstilos(tema, telaCheia, insets.top, insets.bottom);
 
   const [nome, setNome] = useState('');
   const [requisitos, setRequisitos] = useState<RequisitoCampo[]>(formularioPadrao);
@@ -438,7 +441,7 @@ const EditorDeCampo: React.FC<{
   }
 
   return (
-    <Modal visible={edicao !== null} animationType="slide" transparent onRequestClose={aoCancelar}>
+    <Modal visible={edicao !== null} animationType="slide" transparent statusBarTranslucent onRequestClose={aoCancelar}>
       <GestureHandlerRootView style={estilos.fundo}>
         <Animated.View
           style={[
@@ -470,9 +473,19 @@ const EditorDeCampo: React.FC<{
   );
 };
 
-const criarEstilos = (tema: Tema, telaCheia = false) =>
+const criarEstilos = (
+  tema: Tema,
+  telaCheia = false,
+  topoInset = 0,
+  baixoInset = 0,
+) =>
   StyleSheet.create({
-    fundo: { flex: 1, justifyContent: 'flex-end', backgroundColor: tema.overlay },
+    fundo: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: tema.overlay,
+      paddingTop: telaCheia ? topoInset : topoInset + 8,
+    },
     wrapperModal: {
       width: '100%',
       height: '68%',
@@ -506,7 +519,7 @@ const criarEstilos = (tema: Tema, telaCheia = false) =>
       paddingVertical: 10,
       marginBottom: 4,
       width: '100%',
-      ...(Platform.OS === 'web' ? { cursor: 'ns-resize' } : {}),
+      ...(Platform.OS === 'web' ? ({ cursor: 'ns-resize' } as object) : {}),
     },
     puxador: {
       width: 52,
@@ -548,8 +561,6 @@ const criarEstilos = (tema: Tema, telaCheia = false) =>
       paddingHorizontal: 20,
       paddingTop: 18,
     },
-    areaPuxador: { alignItems: 'center', paddingVertical: 8, marginBottom: 6 },
-    puxador: { width: 40, height: 4, borderRadius: 999, backgroundColor: tema.bordaForte },
     titulo: { color: tema.texto, fontSize: 18, fontWeight: '700', marginBottom: 4 },
     descricao: { color: tema.textoSecundario, fontSize: 12, lineHeight: 18, marginBottom: 8 },
     scroll: { flex: 1, minHeight: 0 },
@@ -657,7 +668,8 @@ const criarEstilos = (tema: Tema, telaCheia = false) =>
     rodape: {
       flexDirection: 'row',
       gap: 10,
-      paddingVertical: 16,
+      paddingTop: 16,
+      paddingBottom: Math.max(16, baixoInset + 12),
       borderTopWidth: 1,
       borderTopColor: tema.borda,
     },

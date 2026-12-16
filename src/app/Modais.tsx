@@ -5,6 +5,7 @@ import FormularioAnotacao from '../components/FormularioAnotacao';
 import FormularioRegistro from '../components/FormularioRegistro';
 import LimiteDeErro from '../components/LimiteDeErro';
 import MenuCampos from '../components/MenuCampos';
+import PainelInformes from '../components/PainelInformes';
 import { useSessao } from '../auth/useSessao';
 import type { ColunaKanban, DecisaoParecerUrgencia } from '../data/registros';
 import type { Aplicacao } from './useAplicacao';
@@ -17,6 +18,7 @@ type Props = {
    * repetir o modal aqui — senão os dois abririam ao mesmo tempo.
    */
   ocultarMenuCampos?: boolean;
+  aoAbrirAjustes?: () => void;
 };
 
 /**
@@ -27,14 +29,27 @@ type Props = {
  * muda de regra por causa do tamanho da tela — o que muda é a casca ao redor
  * (abas embaixo x barra lateral), e essa parte cada plataforma desenha por si.
  */
-export const Modais: React.FC<Props> = ({ app, ocultarMenuCampos = false }) => {
+export const Modais: React.FC<Props> = ({
+  app,
+  ocultarMenuCampos = false,
+  aoAbrirAjustes,
+}) => {
   const { contaAtual } = useSessao();
+  const operadorAtual = {
+    usuario: contaAtual?.usuario || 'dasi',
+    nome: contaAtual?.nome || 'Operador DASI',
+  };
 
   // Extraídos antes do JSX: dentro de uma arrow o TypeScript perde o
   // estreitamento de `app.formulario?.modo === 'editar'` e exigiria um `!`.
   const anotacaoEmEdicao =
     app.anotacaoEmEdicao?.modo === 'editar' ? app.anotacaoEmEdicao.anotacao : null;
   const registroEmEdicao = app.formulario?.modo === 'editar' ? app.formulario.registro : null;
+  const statusInformeContato = app.contatoSelecionado
+    ? app.resumoInformes.itens.find(
+        (i) => i.categoria === 'contato' && i.entidadeId === app.contatoSelecionado!.id,
+      ) ?? null
+    : null;
 
   const lidarComentario = (id: string, texto: string, numeroSei?: string) => {
     if (!contaAtual) return;
@@ -91,9 +106,42 @@ export const Modais: React.FC<Props> = ({ app, ocultarMenuCampos = false }) => {
             contato={app.contatoSelecionado}
             aoFechar={() => app.setContatoSelecionado(null)}
             aoAbrirRegistroSig={app.setSelecionado}
+            statusInforme={statusInformeContato}
+            prazoAtencaoMeses={app.configTemporizador.prazoContatoAtencaoMeses}
+            aoConfirmarAtualizado={app.confirmarContatoAtualizado}
+            aoAtualizarContatoSig={app.atualizarContatoNoSig}
+            aoAtualizarContatoManual={app.atualizarContatoManual}
+            aoRegistrarCiencia={(informe) =>
+              app.registrarCienciaInforme(informe, undefined, operadorAtual)
+            }
+            aoSinalizarDesatualizado={(informe) =>
+              app.sinalizarContatoDesatualizado(informe, undefined, operadorAtual)
+            }
           />
         </LimiteDeErro>
       ) : null}
+
+      <LimiteDeErro aoResetar={app.fecharPainelInformes} titulo="Erro ao abrir painel de informes">
+        <PainelInformes
+          visivel={app.painelInformesAberto}
+          resumo={app.resumoInformes}
+          configTemporizador={app.configTemporizador}
+          ultimaVerificacaoIso={app.ultimaVerificacaoInformes}
+          proximaVerificacaoIso={app.proximaVerificacaoEm}
+          aoFechar={app.fecharPainelInformes}
+          aoVerificarAgora={app.verificarInformesAgora}
+          aoRegistrarCiencia={(informe, obs) =>
+            app.registrarCienciaInforme(informe, obs, operadorAtual)
+          }
+          aoSinalizarDesatualizado={(informe, obs) =>
+            app.sinalizarContatoDesatualizado(informe, obs, operadorAtual)
+          }
+          aoReabrirInforme={app.reabrirInforme}
+          aoAbrirContato={app.setContatoSelecionado}
+          aoAbrirRegistro={app.setSelecionado}
+          aoAbrirAjustes={aoAbrirAjustes}
+        />
+      </LimiteDeErro>
 
       {app.selecionado ? (
         <LimiteDeErro aoResetar={() => app.setSelecionado(null)} titulo="Erro ao abrir detalhes">

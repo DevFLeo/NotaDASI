@@ -1,7 +1,9 @@
 {
   "extends": "@react-native/typescript-config",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
   "include": ["**/*.ts", "**/*.tsx"],
-  // pc/ é o alvo navegador: precisa das libs DOM e dos tipos do Node, que a
-  // config do React Native não traz. Ele tem seu próprio tsconfig (pc/tsconfig.json).
-  "exclude": ["**/node_modules", "**/Pods", "pc"]
+  // pc/ e web/ são os alvos navegador e possuem seus próprios tsconfigs.
+  "exclude": ["**/node_modules", "**/Pods", "pc", "web"]
 }

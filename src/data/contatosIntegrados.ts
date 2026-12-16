@@ -57,6 +57,34 @@ const limparOpcional = (valor?: string): string | undefined => {
   return limpo.length > 0 && limpo !== '-' && limpo !== '—' ? limpo : undefined;
 };
 
+const escolherDataMaisRecente = (...datas: (string | undefined)[]): string | undefined => {
+  let melhor: string | undefined;
+  let melhorMs = -Infinity;
+  for (const d of datas) {
+    if (!d) continue;
+    const ms = Date.parse(d);
+    if (!Number.isNaN(ms) && ms > melhorMs) {
+      melhorMs = ms;
+      melhor = d;
+    }
+  }
+  return melhor;
+};
+
+const escolherDataMaisAntiga = (...datas: (string | undefined)[]): string | undefined => {
+  let melhor: string | undefined;
+  let melhorMs = Infinity;
+  for (const d of datas) {
+    if (!d) continue;
+    const ms = Date.parse(d);
+    if (!Number.isNaN(ms) && ms < melhorMs) {
+      melhorMs = ms;
+      melhor = d;
+    }
+  }
+  return melhor;
+};
+
 export const gerarIdContatoManual = (): string =>
   `contato-manual-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -90,6 +118,12 @@ export const extrairContatosDoSig = (registros: Registro[]): ContatoIntegrado[] 
     const email = limparOpcional(registro.contatoInstitucional?.email);
     const telefone = limparOpcional(registro.contatoInstitucional?.telefone);
     const ramal = limparOpcional(registro.contatoInstitucional?.ramal);
+    const registroAtualizadoEm = escolherDataMaisRecente(
+      registro.atualizadoEm,
+      registro.kanban?.atualizadoEm,
+      registro.criadoEm,
+    );
+    const registroCriadoEm = escolherDataMaisAntiga(registro.criadoEm);
 
     const existente = mapa.get(chave);
     if (existente) {
@@ -100,6 +134,14 @@ export const extrairContatosDoSig = (registros: Registro[]): ContatoIntegrado[] 
       if (!existente.contatoPessoal && registro.contatoPessoal) {
         existente.contatoPessoal = registro.contatoPessoal;
       }
+      existente.atualizadoEm = escolherDataMaisRecente(
+        existente.atualizadoEm,
+        registroAtualizadoEm,
+      );
+      existente.criadoEm = escolherDataMaisAntiga(
+        existente.criadoEm,
+        registroCriadoEm,
+      );
       existente.competenciasVinculadas.push({
         id: registro.id,
         competencia: registro.competencia,
@@ -129,6 +171,8 @@ export const extrairContatosDoSig = (registros: Registro[]): ContatoIntegrado[] 
           },
         ],
         semContato: !email && !telefone && !ramal,
+        criadoEm: registroCriadoEm,
+        atualizadoEm: registroAtualizadoEm,
       });
     }
   }

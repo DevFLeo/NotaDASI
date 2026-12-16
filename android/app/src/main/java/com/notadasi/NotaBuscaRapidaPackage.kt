@@ -8,7 +8,10 @@ import com.facebook.react.uimanager.ViewManager
 class NotaBuscaRapidaPackage : ReactPackage {
 
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-      listOf(NotaBuscaRapidaModule(reactContext))
+      listOf(
+          NotaBuscaRapidaModule(reactContext),
+          NotaNotificacoesModule(reactContext),
+      )
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
       emptyList()

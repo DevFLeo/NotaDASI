@@ -4,7 +4,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
   type ListRenderItemInfo,
@@ -17,9 +16,11 @@ import type { DadosParecerUrgencia } from './ModalParecerUrgencia';
 import QuadroKanban from './QuadroKanban';
 import NotaBuscaRapida from '../native/NotaBuscaRapida';
 import {
-  calcularSituacao,
-  corPorSituacao,
-  rotuloSituacao,
+  obterColunaKanban,
+  obterCoresColunaKanban,
+  rotuloColunaKanban,
+} from '../data/kanban';
+import {
   textoPesquisavel,
   type ColunaKanban,
   type Registro,
@@ -72,8 +73,9 @@ const CartaoRegistroBase: React.FC<PropsCartao> = ({
   const tema = useTema();
   const metricas = useMetricas();
   const estilos = useEstilos(criarEstilosLista);
-  const situacao = calcularSituacao(registro);
-  const cor = corPorSituacao[situacao];
+  const colunaKanban = obterColunaKanban(registro);
+  const coresKanban = obterCoresColunaKanban(colunaKanban, tema);
+  const rotuloKanban = rotuloColunaKanban[colunaKanban];
 
   const limiteCompetencia = metricas.colunas > 1 ? 90 : 130;
 
@@ -81,20 +83,27 @@ const CartaoRegistroBase: React.FC<PropsCartao> = ({
     <Animated.View
       entering={FadeInUp.delay(Math.min(indice, 8) * 60).springify()}
       layout={LinearTransition.springify()}
-      style={[estilos.itemGrade, estilos.cartao, { borderColor: `${cor}55` }]}>
+      style={[
+        estilos.itemGrade,
+        estilos.cartao,
+        {
+          borderColor: coresKanban.borda,
+          backgroundColor: coresKanban.fundoCartao,
+        },
+      ]}>
       <Pressable
         android_ripple={{ color: tema.superficieAtiva }}
         onPress={() => aoSelecionar(registro)}
         {...(Platform.OS === 'web' ? { onDoubleClick: () => aoSelecionar(registro) } : {})}
-        accessibilityLabel={`${rotuloSituacao[situacao]}. ${registro.competencia}`}
+        accessibilityLabel={`${rotuloKanban}. ${registro.competencia}`}
         style={estilos.areaCartao}>
         <View style={estilos.cabecalhoCartao}>
-          <View style={[estilos.selo, { backgroundColor: `${cor}22` }]}>
+          <View style={[estilos.selo, { backgroundColor: coresKanban.fundo }]}>
             <Text
-              style={[estilos.textoSelo, { color: cor }]}
+              style={[estilos.textoSelo, { color: coresKanban.principal }]}
               numberOfLines={1}
               maxFontSizeMultiplier={metricas.fonteMaxDensa}>
-              {rotuloSituacao[situacao]}
+              {rotuloKanban}
             </Text>
           </View>
 
@@ -313,8 +322,8 @@ const ListaRegistros: React.FC<Props> = ({
           valA = a.setorSigla || a.setor || '';
           valB = b.setorSigla || b.setor || '';
         } else if (ordemColuna === 'situacao') {
-          valA = rotuloSituacao[calcularSituacao(a)];
-          valB = rotuloSituacao[calcularSituacao(b)];
+          valA = rotuloColunaKanban[obterColunaKanban(a)];
+          valB = rotuloColunaKanban[obterColunaKanban(b)];
         } else if (ordemColuna === 'competencia') {
           valA = a.competencia || '';
           valB = b.competencia || '';
@@ -639,9 +648,9 @@ const ListaRegistros: React.FC<Props> = ({
             <View style={estilos.tabelaLinhaHeader}>
               <Pressable
                 onPress={() => alternarOrdem('situacao')}
-                style={[estilos.colunaHeader, { width: 90 }]}>
+                style={[estilos.colunaHeader, { width: 100 }]}>
                 <Text style={estilos.textoHeaderCol}>
-                  SITUAÇÃO {ordemColuna === 'situacao' ? (ordemAscendente ? '▲' : '▼') : ''}
+                  ETAPA {ordemColuna === 'situacao' ? (ordemAscendente ? '▲' : '▼') : ''}
                 </Text>
               </Pressable>
 
@@ -689,8 +698,9 @@ const ListaRegistros: React.FC<Props> = ({
             {/* Linhas de Dados da Tabela */}
             {visiveis.length > 0 ? (
               visiveis.map((item, idx) => {
-                const situacao = calcularSituacao(item);
-                const cor = corPorSituacao[situacao];
+                const colunaKanban = obterColunaKanban(item);
+                const coresKanban = obterCoresColunaKanban(colunaKanban, tema);
+                const rotuloKanban = rotuloColunaKanban[colunaKanban];
                 const zebra = idx % 2 === 0;
 
                 return (
@@ -708,11 +718,13 @@ const ListaRegistros: React.FC<Props> = ({
                           title: `Clique ou duplo clique para visualizar detalhes:\n${item.competencia}`,
                         }
                       : {})}>
-                    {/* Status Badge */}
-                    <View style={[estilos.colunaCelula, { width: 90 }]}>
-                      <View style={[estilos.badgeTabelaStatus, { backgroundColor: `${cor}20` }]}>
-                        <Text style={[estilos.textoBadgeTabelaStatus, { color: cor }]} numberOfLines={1}>
-                          {rotuloSituacao[situacao]}
+                    {/* Status Badge (cores do Kanban) */}
+                    <View style={[estilos.colunaCelula, { width: 100 }]}>
+                      <View style={[estilos.badgeTabelaStatus, { backgroundColor: coresKanban.fundo }]}>
+                        <Text
+                          style={[estilos.textoBadgeTabelaStatus, { color: coresKanban.principal }]}
+                          numberOfLines={1}>
+                          {rotuloKanban}
                         </Text>
                       </View>
                     </View>

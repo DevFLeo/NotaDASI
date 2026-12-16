@@ -14,10 +14,15 @@ import { registrosExemplo, type Registro } from './registros';
  * app caia nos 5 registros de exemplo em vez das competencias da planilha.
  * Import estatico funciona nos dois alvos e mantem a base identica em ambos.
  */
-const temDadosDaPlanilha =
-  Array.isArray(registrosImportados) && registrosImportados.length > 0;
+const importadosSaneados: Registro[] = Array.isArray(registrosImportados)
+  ? registrosImportados.filter(
+      (r): r is Registro => Boolean(r && typeof r === 'object' && typeof r.id === 'string'),
+    )
+  : [];
 
-const registros: Registro[] = temDadosDaPlanilha ? registrosImportados : registrosExemplo;
+const temDadosDaPlanilha = importadosSaneados.length > 0;
+
+const registros: Registro[] = temDadosDaPlanilha ? importadosSaneados : registrosExemplo;
 
 const origemDados: 'planilha' | 'exemplo' = temDadosDaPlanilha ? 'planilha' : 'exemplo';
 

@@ -216,7 +216,7 @@ async function inflarDeflate(dados: Uint8Array): Promise<string> {
   if (typeof DecompressionStream !== 'undefined') {
     const ds = new DecompressionStream('deflate-raw');
     const writer = ds.writable.getWriter();
-    writer.write(dados);
+    writer.write(dados as unknown as BufferSource);
     writer.close();
     const chunks: Uint8Array[] = [];
     const reader = ds.readable.getReader();

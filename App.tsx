@@ -7,6 +7,7 @@ import AjustesTela from './src/components/AjustesTela';
 import ListaAnotacoes from './src/components/ListaAnotacoes';
 import ListaContatos from './src/components/ListaContatos';
 import ListaRegistros from './src/components/ListaRegistros';
+import { AbaInformesTopo } from './src/components/PainelInformes';
 import MapaMental from './src/mapa/MapaMental';
 import Modais from './src/app/Modais';
 import { useAplicacao } from './src/app/useAplicacao';
@@ -21,7 +22,7 @@ import {
   usePreferenciaTema,
   useTema,
 } from './src/tema/ThemeContext';
-import { IconeEngrenagem, IconeLista, IconeLua, IconeMapa, IconeSol } from './src/tema/Icones';
+import { IconeEngrenagem, IconeLista, IconeLua, IconeMapa, IconeSol, IconeX } from './src/tema/Icones';
 
 type Aba = 'lista' | 'mapa' | 'ajustes';
 
@@ -73,8 +74,8 @@ export const AppConteudo: React.FC = () => {
     // Um dedo só: com dois, o gesto é a pinça que ajusta o tamanho do texto na
     // lista — sem este limite, beliscar a tela também trocaria de aba.
     .maxPointers(1)
-    .activeOffsetX([-20, 20])
-    .failOffsetY([-15, 15])
+    .activeOffsetX([-28, 28])
+    .failOffsetY([-12, 12])
     .onEnd((evento) => {
       if (evento.translationX <= -limiarSwipe) {
         runOnJS(trocarAbaRelativa)(1);
@@ -88,30 +89,78 @@ export const AppConteudo: React.FC = () => {
       <StatusBar barStyle={tema.modo === 'escuro' ? 'light-content' : 'dark-content'} />
 
       {/* Barra superior compacta do celular: troca rápida de campo e tema com 1 toque */}
-      <View style={estilos.barraTopoMobile}>
-        <Text style={estilos.marcaTopoMobile}>NotaDASI</Text>
+      <View
+        style={[
+          estilos.barraTopoMobile,
+          {
+            paddingLeft: Math.max(metricas.margem, insets.left),
+            paddingRight: Math.max(metricas.margem, insets.right),
+          },
+        ]}>
+        <Text
+          style={estilos.marcaTopoMobile}
+          maxFontSizeMultiplier={metricas.fonteMaxDensa}>
+          NotaDASI
+        </Text>
         <Pressable
           onPress={app.abrirMenuCampos}
           accessibilityRole="button"
           accessibilityLabel={`Campo ativo: ${app.campoAtivo.nome}. Toque para trocar.`}
           style={estilos.pilulaCampoMobile}>
-          <Text style={estilos.textoPilulaCampoMobile} numberOfLines={1}>
+          <Text
+            style={estilos.textoPilulaCampoMobile}
+            numberOfLines={1}
+            maxFontSizeMultiplier={metricas.fonteMaxDensa}>
             {app.campoAtivo.nome} ▾
           </Text>
         </Pressable>
-        <Pressable
-          onPress={alternarTema}
-          accessibilityRole="button"
-          accessibilityLabel="Alternar tema claro e escuro"
-          hitSlop={6}
-          style={estilos.botaoTemaMobile}>
-          {tema.modo === 'escuro' ? (
-            <IconeSol tamanho={17} cor="#f59e0b" />
-          ) : (
-            <IconeLua tamanho={17} cor={tema.texto} />
-          )}
-        </Pressable>
+        <View style={estilos.acoesTopoMobile}>
+          <Pressable
+            onPress={alternarTema}
+            accessibilityRole="button"
+            accessibilityLabel="Alternar tema claro e escuro"
+            hitSlop={4}
+            style={estilos.botaoTemaMobile}>
+            {tema.modo === 'escuro' ? (
+              <IconeSol tamanho={17} cor="#f59e0b" />
+            ) : (
+              <IconeLua tamanho={17} cor={tema.texto} />
+            )}
+          </Pressable>
+          <AbaInformesTopo
+            compacto={metricas.largura < 430}
+            totalPendentes={app.resumoInformes.totalPendentes}
+            totalCriticos={app.resumoInformes.totalCriticos}
+            ativoTemporizador={app.configTemporizador.ativo}
+            aoAbrir={app.abrirPainelInformes}
+          />
+        </View>
       </View>
+
+      {app.faixaAvisoTemporizador ? (
+        <View style={estilos.faixaAvisoTemporizador}>
+          <Text style={estilos.textoFaixaAviso} numberOfLines={2}>
+            {app.faixaAvisoTemporizador}
+          </Text>
+          <View style={estilos.acoesFaixaAviso}>
+            <Pressable
+              onPress={app.abrirPainelInformes}
+              hitSlop={4}
+              accessibilityRole="button"
+              style={estilos.botaoAbrirFaixaAviso}>
+              <Text style={estilos.textoBotaoAbrirFaixaAviso}>Abrir</Text>
+            </Pressable>
+            <Pressable
+              onPress={app.dispensarFaixaAvisoTemporizador}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Dispensar aviso de informes"
+              style={estilos.botaoFecharFaixaAviso}>
+              <IconeX tamanho={16} cor={tema.textoSecundario} />
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
 
       <GestureDetector gesture={gestoTrocarAba}>
         <View style={estilos.conteudo}>
@@ -192,6 +241,10 @@ export const AppConteudo: React.FC = () => {
                 aoCarregarBasePlanilha={app.carregarBasePlanilha}
                 aoRestaurarBasePadrao={app.restaurarBasePadrao}
                 aoSelecionarRegistro={app.setSelecionado}
+                configTemporizador={app.configTemporizador}
+                aoSalvarConfigTemporizador={app.salvarConfigTemporizador}
+                totalInformesPendentes={app.resumoInformes.totalPendentes}
+                aoAbrirPainelInformes={app.abrirPainelInformes}
               />
             )}
           </Animated.View>
@@ -204,7 +257,7 @@ export const AppConteudo: React.FC = () => {
       <View
         style={[
           estilos.barraAbas,
-          { paddingBottom: (estilos.barraAbas.paddingTop as number) + insets.bottom },
+          { paddingBottom: Math.max(metricas.compacta ? 10 : 12, insets.bottom + 8) },
         ]}>
         <View style={estilos.abasInterno}>
           <BotaoAba
@@ -230,7 +283,7 @@ export const AppConteudo: React.FC = () => {
         </View>
       </View>
 
-      <Modais app={app} />
+      <Modais app={app} aoAbrirAjustes={() => setAba('ajustes')} />
     </SafeAreaView>
   );
 };
@@ -324,11 +377,14 @@ const criarEstilosApp = criarEstilos((tema, m) => ({
     fontWeight: '800',
     color: tema.texto,
     letterSpacing: -0.3,
+    flexShrink: 0,
   },
   pilulaCampoMobile: {
     flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
     maxWidth: 220,
-    minHeight: 36,
+    minHeight: 40,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 10,
@@ -342,15 +398,70 @@ const criarEstilosApp = criarEstilos((tema, m) => ({
     fontWeight: '700',
     color: tema.texto,
   },
+  acoesTopoMobile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
   botaoTemaMobile: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: tema.superficie,
     borderWidth: 1,
     borderColor: tema.borda,
+  },
+  faixaAvisoTemporizador: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: m.margem,
+    paddingVertical: 8,
+    backgroundColor: tema.alertaFundo,
+    borderBottomWidth: 1,
+    borderBottomColor: tema.borda,
+  },
+  textoFaixaAviso: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 12,
+    fontWeight: '700',
+    color: tema.alerta,
+  },
+  acoesFaixaAviso: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  botaoAbrirFaixaAviso: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: tema.fundoElevado,
+    borderWidth: 1,
+    borderColor: tema.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoBotaoAbrirFaixaAviso: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: tema.texto,
+  },
+  botaoFecharFaixaAviso: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: tema.fundoElevado,
+    borderWidth: 1,
+    borderColor: tema.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   conteudo: {
     flex: 1,

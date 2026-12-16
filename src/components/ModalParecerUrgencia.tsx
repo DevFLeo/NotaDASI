@@ -18,6 +18,7 @@ import {
 import type { DecisaoParecerUrgencia, Registro } from '../data/registros';
 import { useMetricas, useTema } from '../tema/ThemeContext';
 import type { Tema } from '../tema/cores';
+import { useSafeAreaSegura } from '../tema/responsivo';
 
 export type DadosParecerUrgencia = {
   decisao: DecisaoParecerUrgencia;
@@ -63,6 +64,7 @@ const ModalParecerUrgencia: React.FC<Props> = ({
 }) => {
   const tema = useTema();
   const metricas = useMetricas();
+  const insets = useSafeAreaSegura();
 
   const [decisao, setDecisao] = useState<DecisaoParecerUrgencia>('revisao');
   const [responsavelContinuidade, setResponsavelContinuidade] = useState('');
@@ -101,7 +103,7 @@ const ModalParecerUrgencia: React.FC<Props> = ({
 
   const urgencia = calcularUrgencia(registro);
   const colunaAtual = obterColunaKanban(registro);
-  const estilos = criarEstilos(tema, metricas.expandida);
+  const estilos = criarEstilos(tema, metricas.expandida, insets.top, insets.bottom);
 
   const confirmar = () => {
     const texto = parecer.trim();
@@ -126,6 +128,7 @@ const ModalParecerUrgencia: React.FC<Props> = ({
     <Modal
       visible
       transparent
+      statusBarTranslucent
       animationType={Platform.OS === 'web' ? 'none' : 'slide'}
       onRequestClose={aoFechar}>
       <View style={estilos.fundo}>
@@ -294,7 +297,7 @@ const ModalParecerUrgencia: React.FC<Props> = ({
   );
 };
 
-const criarEstilos = (tema: Tema, ePC: boolean) =>
+const criarEstilos = (tema: Tema, ePC: boolean, topoInset: number, baixoInset: number) =>
   StyleSheet.create({
     fundo: {
       flex: 1,
@@ -302,6 +305,7 @@ const criarEstilos = (tema: Tema, ePC: boolean) =>
       alignItems: ePC ? 'center' : 'stretch',
       backgroundColor: tema.overlay,
       padding: ePC ? 20 : 0,
+      paddingTop: ePC ? 20 : topoInset + 8,
     },
     janela: {
       width: ePC ? '92%' : '100%',
@@ -309,6 +313,8 @@ const criarEstilos = (tema: Tema, ePC: boolean) =>
       maxHeight: ePC ? '90%' : '92%',
       backgroundColor: tema.fundoElevado,
       borderRadius: ePC ? 18 : 20,
+      borderBottomLeftRadius: ePC ? 18 : 0,
+      borderBottomRightRadius: ePC ? 18 : 0,
       borderWidth: 1,
       borderColor: tema.borda,
       overflow: 'hidden',
@@ -523,7 +529,8 @@ const criarEstilos = (tema: Tema, ePC: boolean) =>
       flexDirection: 'row',
       gap: 10,
       paddingHorizontal: 18,
-      paddingVertical: 14,
+      paddingTop: 14,
+      paddingBottom: ePC ? 14 : Math.max(14, baixoInset + 10),
       borderTopWidth: 1,
       borderTopColor: tema.borda,
       backgroundColor: tema.fundoElevado,

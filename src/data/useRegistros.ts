@@ -156,10 +156,13 @@ export function useRegistros() {
   }, [baseEfetiva, edicoes, excluidos, criados, favoritos]);
 
   const criarRegistro = useCallback((dados: NovoRegistro): Registro => {
+    const agora = new Date().toISOString();
     const registro: Registro = {
       ...dados,
       numeroSei: normalizarNumeroSei(dados.numeroSei),
       id: gerarIdRegistro(),
+      criadoEm: agora,
+      atualizadoEm: agora,
     };
     setCriados((atual) => {
       const proximo = [...atual, registro];
@@ -171,28 +174,43 @@ export function useRegistros() {
 
   const atualizarRegistro = useCallback(
     (id: string, dados: NovoRegistro) => {
-      const registro: Registro = {
-        ...dados,
-        numeroSei: normalizarNumeroSei(dados.numeroSei),
-        id,
-      };
+      const agora = new Date().toISOString();
+      const numeroSei = normalizarNumeroSei(dados.numeroSei);
       const éCriadoLocal = criados.some((item) => item.id === id);
 
       if (éCriadoLocal) {
         setCriados((atual) => {
-          const proximo = atual.map((item) => (item.id === id ? registro : item));
+          const proximo = atual.map((item) =>
+            item.id === id
+              ? {
+                  ...dados,
+                  numeroSei,
+                  id,
+                  criadoEm: item.criadoEm ?? dados.criadoEm,
+                  atualizadoEm: agora,
+                }
+              : item,
+          );
           gravarJson(CHAVE_CRIADOS, proximo);
           return proximo;
         });
       } else {
         setEdicoes((atual) => {
+          const original = atual[id] ?? baseEfetiva.find((r) => r && r.id === id);
+          const registro: Registro = {
+            ...dados,
+            numeroSei,
+            id,
+            criadoEm: original?.criadoEm ?? dados.criadoEm,
+            atualizadoEm: agora,
+          };
           const proximo = { ...atual, [id]: registro };
           gravarJson(CHAVE_EDICOES, proximo);
           return proximo;
         });
       }
     },
-    [criados],
+    [baseEfetiva, criados],
   );
 
   const excluirRegistro = useCallback((id: string) => {

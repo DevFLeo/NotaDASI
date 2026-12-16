@@ -25,7 +25,12 @@ import {
   textoPesquisavelContato,
   type ContatoIntegrado,
 } from '../data/contatosIntegrados';
-import { calcularSituacao, rotuloSituacao, textoPesquisavel, type Registro } from '../data/registros';
+import {
+  obterColunaKanban,
+  obterCoresColunaKanban,
+  rotuloColunaKanban,
+} from '../data/kanban';
+import { textoPesquisavel, type Registro } from '../data/registros';
 import { useTema } from '../tema/ThemeContext';
 import type { Tema } from '../tema/cores';
 import BuscaLupa from './BuscaLupa';
@@ -871,13 +876,27 @@ const NoArrastavel: React.FC<PropsNo> = ({
         ? estilos.noSetor
         : estilos.noCompetencia;
 
+  const coresKanban =
+    no.tipo === 'competencia' && no.registro
+      ? obterCoresColunaKanban(obterColunaKanban(no.registro), tema)
+      : null;
+
   const textoDicaTooltip = no.registro
-    ? `${no.registro.competencia}\n\nSetor: ${no.registro.setor} (${no.registro.setorSigla})\nResponsável: ${no.registro.responsavel} (${no.registro.cargo})\nStatus: ${rotuloSituacao[calcularSituacao(no.registro)]}\n\n(Duplo clique para abrir os detalhes completos)`
+    ? `${no.registro.competencia}\n\nSetor: ${no.registro.setor} (${no.registro.setorSigla})\nResponsável: ${no.registro.responsavel} (${no.registro.cargo})\nEtapa Kanban: ${rotuloColunaKanban[obterColunaKanban(no.registro)]}\n\n(Duplo clique para abrir os detalhes completos)`
     : no.contato
       ? `${no.contato.nome}${no.contato.cargo ? ` (${no.contato.cargo})` : ''}\n${no.contato.secretaria}${no.contato.setorSigla ? ` · ${no.contato.setorSigla}` : ''}\n${no.contato.telefone ? `Tel: ${no.contato.telefone}\n` : ''}${no.contato.email ? `E-mail: ${no.contato.email}\n` : ''}\n(Duplo clique para abrir o card do contato)`
       : no.subtitulo
         ? `${no.rotulo} — ${no.subtitulo}\n(Clique para expandir/recolher)`
         : no.rotulo;
+
+  const estiloCorNo = coresKanban
+    ? {
+        borderColor: selecionado ? '#2563eb' : coresKanban.borda,
+        backgroundColor: coresKanban.fundoCartao,
+      }
+    : {
+        borderColor: selecionado ? '#2563eb' : `${no.cor}88`,
+      };
 
   return (
     <GestureDetector gesture={gesto}>
@@ -908,9 +927,9 @@ const NoArrastavel: React.FC<PropsNo> = ({
                 {
                   width: no.largura,
                   minHeight: no.altura,
-                  borderColor: selecionado ? '#2563eb' : `${no.cor}88`,
                   cursor: 'pointer',
                 },
+                estiloCorNo,
                 estilo,
               ],
             }
@@ -923,8 +942,8 @@ const NoArrastavel: React.FC<PropsNo> = ({
                 {
                   width: no.largura,
                   minHeight: no.altura,
-                  borderColor: selecionado ? '#2563eb' : `${no.cor}88`,
                 },
+                estiloCorNo,
                 estilo,
               ],
             })}>

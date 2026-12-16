@@ -10,7 +10,6 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import SecaoConta from '../auth/SecaoConta';
 import { useSessao } from '../auth/useSessao';
@@ -25,9 +24,37 @@ import {
 } from '../data/validadorRegrasExcel';
 import { importarPlanilhaGenerica, parseCSVouTSV } from '../data/importadorPlanilha';
 import { gerarPacoteBackup, lerERestaurarBackupJson } from '../data/backupPortatil';
-import { ESCALA_TEXTO_PADRAO } from '../tema/responsivo';
+import {
+  CONFIG_TEMPORIZADOR_PADRAO,
+  INTERVALOS_TEMPORIZADOR_SUGERIDOS,
+  formatarIntervaloTemporizador,
+  lerConfigTemporizador,
+  normalizarConfigTemporizador,
+  resumirConfigTemporizador,
+  salvarConfigTemporizador as salvarConfigTemporizadorStorage,
+  type ConfigTemporizadorInformes,
+} from '../data/alertasAtualizacao';
+import {
+  CONFIG_NOTIFICACOES_PADRAO,
+  HORARIOS_NOTIFICACAO_SUGERIDOS,
+  OPCOES_MODO_ENTREGA,
+  OPCOES_TIPO_NOTIFICACAO,
+  lerConfigNotificacoes,
+  normalizarHorarioHHMM,
+  resumirConfigNotificacoes,
+  salvarConfigNotificacoes,
+  validarHorarioHHMM,
+  type ConfigNotificacoes,
+} from '../data/notificacoes';
+import {
+  dispararNotificacaoLocal,
+  sincronizarAgendamentoNotificacoes,
+  solicitarPermissaoNotificacoes,
+} from '../native/NotaNotificacoes';
+import { ESCALA_TEXTO_PADRAO, useSafeAreaSegura } from '../tema/responsivo';
 import {
   useEscalaTexto,
+  useMetricas,
   usePreferenciaTema,
   useTema,
   type PreferenciaTema,
@@ -42,6 +69,7 @@ import {
   IconeLua,
   IconePlanilha,
   IconeServidor,
+  IconeSino,
   IconeSol,
   IconeUpload,
   IconeX,
@@ -72,10 +100,13 @@ type Props = {
   aoCarregarBasePlanilha?: (novos: Registro[], nomeArquivo?: string) => void;
   aoRestaurarBasePadrao?: () => void;
   aoSelecionarRegistro?: (registro: Registro) => void;
+  configTemporizador?: ConfigTemporizadorInformes;
+  aoSalvarConfigTemporizador?: (
+    cfg: ConfigTemporizadorInformes,
+  ) => Promise<ConfigTemporizadorInformes | void> | void;
+  totalInformesPendentes?: number;
+  aoAbrirPainelInformes?: () => void;
 };
-
-/** Abaixo desta largura, os dois botões de integração empilham em vez de dividir a linha. */
-const LARGURA_ESTREITA = 400;
 
 const OPCOES_TEMA: { valor: PreferenciaTema; rotulo: string; Icone: React.FC<{ tamanho?: number; cor: string }> }[] = [
   { valor: 'claro', rotulo: 'Claro', Icone: IconeSol },
@@ -110,11 +141,16 @@ const AjustesTela: React.FC<Props> = ({
   aoCarregarBasePlanilha,
   aoRestaurarBasePadrao,
   aoSelecionarRegistro,
+  configTemporizador: configTemporizadorProp,
+  aoSalvarConfigTemporizador,
+  totalInformesPendentes = 0,
+  aoAbrirPainelInformes,
 }) => {
   const tema = useTema();
-  const estilos = criarEstilos(tema);
-  const { width: larguraTela } = useWindowDimensions();
-  const estreita = larguraTela < LARGURA_ESTREITA;
+  const metricas = useMetricas();
+  const insets = useSafeAreaSegura();
+  const estilos = criarEstilos(tema, metricas.largura < 430);
+  const estreita = metricas.largura < 430;
   const [preferencia, definirPreferencia] = usePreferenciaTema();
   const [escalaTexto, definirEscalaTexto] = useEscalaTexto();
   const escalaAtiva = presetMaisProximo(escalaTexto);
@@ -135,12 +171,197 @@ const AjustesTela: React.FC<Props> = ({
   const [textoColado, setTextoColado] = useState('');
   const [carregandoArquivo, setCarregandoArquivo] = useState(false);
 
+  // Configurações de Notificações
+  const [configNotif, setConfigNotif] = useState<ConfigNotificacoes>(CONFIG_NOTIFICACOES_PADRAO);
+  const [horarioInput, setHorarioInput] = useState(CONFIG_NOTIFICACOES_PADRAO.horarioRecebimento);
+  const [erroHorario, setErroHorario] = useState('');
+  const [feedbackNotif, setFeedbackNotif] = useState('');
+
+  // Configurações do Temporizador de Informes
+  const [configTemp, setConfigTemp] = useState<ConfigTemporizadorInformes>(
+    configTemporizadorProp ?? CONFIG_TEMPORIZADOR_PADRAO,
+  );
+  const [intervaloInput, setIntervaloInput] = useState(
+    String((configTemporizadorProp ?? CONFIG_TEMPORIZADOR_PADRAO).intervaloMinutos),
+  );
+  const [prazoAtencaoInput, setPrazoAtencaoInput] = useState(
+    String((configTemporizadorProp ?? CONFIG_TEMPORIZADOR_PADRAO).prazoContatoAtencaoMeses),
+  );
+  const [prazoCriticoInput, setPrazoCriticoInput] = useState(
+    String((configTemporizadorProp ?? CONFIG_TEMPORIZADOR_PADRAO).prazoContatoCriticoMeses),
+  );
+  const [prazoSigInput, setPrazoSigInput] = useState(
+    String((configTemporizadorProp ?? CONFIG_TEMPORIZADOR_PADRAO).prazoRegistroMeses),
+  );
+  const [dataRefInput, setDataRefInput] = useState(
+    (configTemporizadorProp ?? CONFIG_TEMPORIZADOR_PADRAO).dataReferenciaBase ?? '',
+  );
+  const [feedbackTemp, setFeedbackTemp] = useState('');
+
   useEffect(() => {
+    let ativo = true;
     lerUrlServidor().then((valor) => {
+      if (!ativo) return;
       setUrlServidor(valor);
       setUrlSalva(valor);
     });
-  }, []);
+    lerConfigNotificacoes().then((cfg) => {
+      if (!ativo) return;
+      setConfigNotif(cfg);
+      setHorarioInput(cfg.horarioRecebimento);
+    });
+    if (!configTemporizadorProp) {
+      lerConfigTemporizador().then((cfg) => {
+        if (!ativo) return;
+        setConfigTemp(cfg);
+        setIntervaloInput(String(cfg.intervaloMinutos));
+        setPrazoAtencaoInput(String(cfg.prazoContatoAtencaoMeses));
+        setPrazoCriticoInput(String(cfg.prazoContatoCriticoMeses));
+        setPrazoSigInput(String(cfg.prazoRegistroMeses));
+        setDataRefInput(cfg.dataReferenciaBase ?? '');
+      });
+    }
+    return () => {
+      ativo = false;
+    };
+  }, [configTemporizadorProp]);
+
+  useEffect(() => {
+    if (!configTemporizadorProp) return;
+    setConfigTemp(configTemporizadorProp);
+    setIntervaloInput(String(configTemporizadorProp.intervaloMinutos));
+    setPrazoAtencaoInput(String(configTemporizadorProp.prazoContatoAtencaoMeses));
+    setPrazoCriticoInput(String(configTemporizadorProp.prazoContatoCriticoMeses));
+    setPrazoSigInput(String(configTemporizadorProp.prazoRegistroMeses));
+    setDataRefInput(configTemporizadorProp.dataReferenciaBase ?? '');
+  }, [configTemporizadorProp]);
+
+  const parsearInteiroOuFallback = (texto: string, fallback: number): number => {
+    const limpo = texto.replace(/[^\d]/g, '');
+    if (!limpo) return fallback;
+    const numero = Number(limpo);
+    return Number.isFinite(numero) && numero > 0 ? numero : fallback;
+  };
+
+  const montarConfigTemporizadorAtual = (
+    base: ConfigTemporizadorInformes,
+  ): ConfigTemporizadorInformes =>
+    normalizarConfigTemporizador({
+      ...base,
+      intervaloMinutos: parsearInteiroOuFallback(intervaloInput, base.intervaloMinutos),
+      prazoContatoAtencaoMeses: parsearInteiroOuFallback(
+        prazoAtencaoInput,
+        base.prazoContatoAtencaoMeses,
+      ),
+      prazoContatoCriticoMeses: parsearInteiroOuFallback(
+        prazoCriticoInput,
+        base.prazoContatoCriticoMeses,
+      ),
+      prazoRegistroMeses: parsearInteiroOuFallback(prazoSigInput, base.prazoRegistroMeses),
+      dataReferenciaBase: dataRefInput.trim() || undefined,
+    });
+
+  const salvarPreferenciasTemporizador = async () => {
+    const candidata = montarConfigTemporizadorAtual(configTemp);
+    const salva = aoSalvarConfigTemporizador
+      ? (await aoSalvarConfigTemporizador(candidata)) ?? candidata
+      : await salvarConfigTemporizadorStorage(candidata);
+
+    setConfigTemp(salva);
+    setIntervaloInput(String(salva.intervaloMinutos));
+    setPrazoAtencaoInput(String(salva.prazoContatoAtencaoMeses));
+    setPrazoCriticoInput(String(salva.prazoContatoCriticoMeses));
+    setPrazoSigInput(String(salva.prazoRegistroMeses));
+    setDataRefInput(salva.dataReferenciaBase ?? '');
+    setFeedbackTemp(`Temporizador salvo: ${resumirConfigTemporizador(salva)}`);
+  };
+
+  const aplicarESalvarNotif = (
+    atualizar: ConfigNotificacoes | ((atual: ConfigNotificacoes) => ConfigNotificacoes),
+  ) => {
+    setConfigNotif((atual) => {
+      const proxima = typeof atualizar === 'function' ? atualizar(atual) : atualizar;
+      salvarConfigNotificacoes(proxima);
+      sincronizarAgendamentoNotificacoes(proxima);
+      return proxima;
+    });
+  };
+
+  const aoAlterarHorarioTexto = (texto: string) => {
+    setHorarioInput(texto);
+    setFeedbackNotif('');
+    if (validarHorarioHHMM(texto)) {
+      setErroHorario('');
+    }
+  };
+
+  const confirmarHorarioDigitado = async () => {
+    const limpo = horarioInput.trim();
+    const normalizado = normalizarHorarioHHMM(limpo, '');
+    if (!normalizado) {
+      setErroHorario('Informe um horário válido no formato HH:MM (ex.: 08:00).');
+      return;
+    }
+    setErroHorario('');
+    setHorarioInput(normalizado);
+    await aplicarESalvarNotif((atual) => ({ ...atual, horarioRecebimento: normalizado }));
+  };
+
+  const salvarPreferenciasNotificacao = async () => {
+    const normalizado = normalizarHorarioHHMM(horarioInput, '');
+    if (!normalizado) {
+      setErroHorario('Informe um horário válido no formato HH:MM (ex.: 08:00).');
+      return;
+    }
+    setErroHorario('');
+    setHorarioInput(normalizado);
+
+    const proxima: ConfigNotificacoes = { ...configNotif, horarioRecebimento: normalizado };
+    if (proxima.ativas) {
+      const perm = await solicitarPermissaoNotificacoes();
+      if (perm === 'negada') {
+        setFeedbackNotif(
+          'Preferências salvas localmente, mas a permissão de notificação foi negada no aparelho.',
+        );
+        aplicarESalvarNotif((atual) => ({ ...atual, horarioRecebimento: normalizado }));
+        return;
+      }
+    }
+
+    aplicarESalvarNotif((atual) => ({ ...atual, horarioRecebimento: normalizado }));
+    setFeedbackNotif(`Configuração salva: ${resumirConfigNotificacoes(proxima)}`);
+  };
+
+  const testarNotificacaoAtual = async () => {
+    const perm = await solicitarPermissaoNotificacoes();
+    if (perm === 'negada') {
+      Alert.alert(
+        'Permissão necessária',
+        'Ative as notificações do NotaDASI nas configurações do dispositivo para visualizar os alertas.',
+      );
+      return;
+    }
+
+    const categorias: string[] = [];
+    if (configNotif.notificarCiencia) categorias.push('Ciência');
+    if (configNotif.notificarObservacao) categorias.push('Observação');
+    const listaCat = categorias.length > 0 ? categorias.join(' e ') : 'Acompanhamento geral';
+
+    const resultado = await dispararNotificacaoLocal(
+      configNotif,
+      'NotaDASI: Teste de Notificação',
+      `Horário configurado: ${configNotif.horarioRecebimento}. Categorias: ${listaCat}.`,
+    );
+
+    if (resultado === 'nativa' || resultado === 'web') {
+      setFeedbackNotif('Notificação de teste enviada para a bandeja do sistema.');
+    } else {
+      Alert.alert(
+        'Teste de Notificação',
+        `${resumirConfigNotificacoes(configNotif)}\nCategorias: ${listaCat}.`,
+      );
+    }
+  };
 
   // Análise de regras de conformidade da planilha
   const relatorio: RelatorioConformidade = useMemo(
@@ -439,7 +660,12 @@ const AjustesTela: React.FC<Props> = ({
   };
 
   return (
-    <ScrollView style={estilos.container} contentContainerStyle={estilos.conteudo}>
+    <ScrollView
+      style={estilos.container}
+      contentContainerStyle={[
+        estilos.conteudo,
+        { paddingBottom: Math.max(40, insets.bottom + 28) },
+      ]}>
       <View style={estilos.cabecalho}>
         <View style={estilos.iconeTitulo}>
           <IconeEngrenagem tamanho={22} cor={tema.primaria} />
@@ -831,6 +1057,470 @@ const AjustesTela: React.FC<Props> = ({
       </Cartao>
 
       <Cartao tema={tema}>
+        <View style={estilos.cabecalhoNotificacoes}>
+          <View style={estilos.linhaTituloSecao}>
+            <IconeSino tamanho={17} cor={tema.primaria} />
+            <Text style={estilos.tituloSecao}>Notificações</Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              setFeedbackNotif('');
+              aplicarESalvarNotif((atual) => ({ ...atual, ativas: !atual.ativas }));
+            }}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: configNotif.ativas }}
+            accessibilityLabel="Ativar ou desativar notificações"
+            style={[
+              estilos.pilulaStatusNotif,
+              configNotif.ativas ? estilos.pilulaStatusNotifAtiva : estilos.pilulaStatusNotifInativa,
+            ]}>
+            <Text
+              style={[
+                estilos.textoPilulaStatusNotif,
+                configNotif.ativas
+                  ? estilos.textoPilulaStatusNotifAtiva
+                  : estilos.textoPilulaStatusNotifInativa,
+              ]}>
+              {configNotif.ativas ? 'Ativas' : 'Desativadas'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <Text style={estilos.descricao}>
+          Configure o horário diário de recebimento, o alerta de ciência, o alerta de observação e o tipo de aviso neste dispositivo.
+        </Text>
+
+        {/* Horário de recebimento */}
+        <View style={estilos.bloco}>
+          <Text style={estilos.rotulo}>Horário de recebimento (24h)</Text>
+          <TextInput
+            value={horarioInput}
+            onChangeText={aoAlterarHorarioTexto}
+            onBlur={confirmarHorarioDigitado}
+            placeholder="08:00"
+            placeholderTextColor={tema.textoTerciario}
+            maxLength={5}
+            keyboardType="numbers-and-punctuation"
+            accessibilityLabel="Horário de recebimento da notificação"
+            style={estilos.input}
+          />
+          {erroHorario ? <Text style={estilos.textoErroCampo}>{erroHorario}</Text> : null}
+
+          <View style={estilos.faixaChips}>
+            {HORARIOS_NOTIFICACAO_SUGERIDOS.map((horaSugerida) => {
+              const ativo = configNotif.horarioRecebimento === horaSugerida;
+              return (
+                <Pressable
+                  key={horaSugerida}
+                  onPress={() => {
+                    setErroHorario('');
+                    setFeedbackNotif('');
+                    setHorarioInput(horaSugerida);
+                    aplicarESalvarNotif((atual) => ({
+                      ...atual,
+                      horarioRecebimento: horaSugerida,
+                    }));
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: ativo }}
+                  style={[estilos.chipNotif, ativo && estilos.chipAtivo]}>
+                  <Text style={[estilos.textoChip, ativo && estilos.textoChipAtivo]}>
+                    {horaSugerida}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Eventos: Ciência e Observação */}
+        <View style={estilos.bloco}>
+          <Text style={estilos.rotulo}>Eventos acompanhados</Text>
+
+          <Pressable
+            onPress={() => {
+              setFeedbackNotif('');
+              aplicarESalvarNotif((atual) => ({
+                ...atual,
+                notificarCiencia: !atual.notificarCiencia,
+              }));
+            }}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: configNotif.notificarCiencia }}
+            accessibilityLabel="Receber notificação de ciência"
+            style={[
+              estilos.linhaOpcaoNotif,
+              configNotif.notificarCiencia && estilos.linhaOpcaoNotifAtiva,
+            ]}>
+            <View style={estilos.textoOpcaoNotif}>
+              <Text style={estilos.tituloOpcaoNotif}>Receber notificação de ciência</Text>
+              <Text style={estilos.subOpcaoNotif}>
+                Aceite da planilha, homologação e pareceres de urgência ou revisão.
+              </Text>
+            </View>
+            <View
+              style={[
+                estilos.indicadorSwitchNotif,
+                configNotif.notificarCiencia && estilos.indicadorSwitchNotifAtivo,
+              ]}>
+              <Text
+                style={[
+                  estilos.textoSwitchNotif,
+                  configNotif.notificarCiencia && estilos.textoSwitchNotifAtivo,
+                ]}>
+                {configNotif.notificarCiencia ? 'SIM' : 'NÃO'}
+              </Text>
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              setFeedbackNotif('');
+              aplicarESalvarNotif((atual) => ({
+                ...atual,
+                notificarObservacao: !atual.notificarObservacao,
+              }));
+            }}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: configNotif.notificarObservacao }}
+            accessibilityLabel="Receber notificação de observação"
+            style={[
+              estilos.linhaOpcaoNotif,
+              configNotif.notificarObservacao && estilos.linhaOpcaoNotifAtiva,
+            ]}>
+            <View style={estilos.textoOpcaoNotif}>
+              <Text style={estilos.tituloOpcaoNotif}>Receber notificação de observação</Text>
+              <Text style={estilos.subOpcaoNotif}>
+                Novas observações, comentários e despachos registrados nos cards.
+              </Text>
+            </View>
+            <View
+              style={[
+                estilos.indicadorSwitchNotif,
+                configNotif.notificarObservacao && estilos.indicadorSwitchNotifAtivo,
+              ]}>
+              <Text
+                style={[
+                  estilos.textoSwitchNotif,
+                  configNotif.notificarObservacao && estilos.textoSwitchNotifAtivo,
+                ]}>
+                {configNotif.notificarObservacao ? 'SIM' : 'NÃO'}
+              </Text>
+            </View>
+          </Pressable>
+        </View>
+
+        {/* Tipo da notificação */}
+        <View style={estilos.bloco}>
+          <Text style={estilos.rotulo}>Tipo de notificação</Text>
+          <View style={estilos.gradeOpcoesTipo}>
+            {OPCOES_TIPO_NOTIFICACAO.map((opcao) => {
+              const ativo = configNotif.tipo === opcao.valor;
+              return (
+                <Pressable
+                  key={opcao.valor}
+                  onPress={() => {
+                    setFeedbackNotif('');
+                    aplicarESalvarNotif((atual) => ({ ...atual, tipo: opcao.valor }));
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: ativo }}
+                  style={[estilos.cardTipoNotif, ativo && estilos.cardTipoNotifAtivo]}>
+                  <Text style={[estilos.tituloTipoNotif, ativo && estilos.textoChipAtivo]}>
+                    {opcao.rotulo}
+                  </Text>
+                  <Text style={estilos.descTipoNotif}>{opcao.descricao}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Frequência de entrega */}
+        <View style={estilos.bloco}>
+          <Text style={estilos.rotulo}>Frequência de entrega</Text>
+          <View style={estilos.gradeOpcoesTipo}>
+            {OPCOES_MODO_ENTREGA.map((modo) => {
+              const ativo = configNotif.modoEntrega === modo.valor;
+              return (
+                <Pressable
+                  key={modo.valor}
+                  onPress={() => {
+                    setFeedbackNotif('');
+                    aplicarESalvarNotif((atual) => ({ ...atual, modoEntrega: modo.valor }));
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: ativo }}
+                  style={[estilos.cardTipoNotif, ativo && estilos.cardTipoNotifAtivo]}>
+                  <Text style={[estilos.tituloTipoNotif, ativo && estilos.textoChipAtivo]}>
+                    {modo.rotulo}
+                  </Text>
+                  <Text style={estilos.descTipoNotif}>{modo.descricao}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={estilos.resumoNotifBox}>
+          <Text style={estilos.textoResumoNotif}>{resumirConfigNotificacoes(configNotif)}</Text>
+          {feedbackNotif ? <Text style={estilos.textoFeedbackNotif}>{feedbackNotif}</Text> : null}
+        </View>
+
+        <View style={[estilos.linhaBotoes, estreita && estilos.linhaBotoesEmpilhada]}>
+          <Pressable
+            onPress={salvarPreferenciasNotificacao}
+            accessibilityRole="button"
+            style={estilos.botaoPrimario}>
+            <Text style={estilos.textoBotaoPrimario}>Salvar configuração</Text>
+          </Pressable>
+          <Pressable
+            onPress={testarNotificacaoAtual}
+            accessibilityRole="button"
+            style={estilos.botaoSecundario}>
+            <Text style={estilos.textoBotaoSecundario}>Testar notificação</Text>
+          </Pressable>
+        </View>
+      </Cartao>
+
+      <Cartao tema={tema}>
+        <View style={estilos.cabecalhoNotificacoes}>
+          <View style={estilos.linhaTituloSecao}>
+            <IconeSino tamanho={17} cor={tema.primaria} />
+            <Text style={estilos.tituloSecao}>Temporizador de Informes (Aba Superior)</Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              setFeedbackTemp('');
+              setConfigTemp((atual) => ({ ...atual, ativo: !atual.ativo }));
+            }}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: configTemp.ativo }}
+            accessibilityLabel="Ativar ou pausar temporizador de informes"
+            style={[
+              estilos.pilulaStatusNotif,
+              configTemp.ativo ? estilos.pilulaStatusNotifAtiva : estilos.pilulaStatusNotifInativa,
+            ]}>
+            <Text
+              style={[
+                estilos.textoPilulaStatusNotif,
+                configTemp.ativo
+                  ? estilos.textoPilulaStatusNotifAtiva
+                  : estilos.textoPilulaStatusNotifInativa,
+              ]}>
+              {configTemp.ativo ? 'Ativo' : 'Pausado'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <Text style={estilos.descricao}>
+          Verifica periodicamente contatos e competências do SIG sem atualização e exibe o contador na aba superior.
+        </Text>
+
+        <View style={estilos.bloco}>
+          <Text style={estilos.rotulo}>Intervalo de verificação (minutos)</Text>
+          <View style={estilos.faixaChips}>
+            {INTERVALOS_TEMPORIZADOR_SUGERIDOS.map((minutos) => {
+              const ativo = configTemp.intervaloMinutos === minutos;
+              return (
+                <Pressable
+                  key={minutos}
+                  onPress={() => {
+                    setFeedbackTemp('');
+                    setIntervaloInput(String(minutos));
+                    setConfigTemp((atual) => ({ ...atual, intervaloMinutos: minutos }));
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: ativo }}
+                  style={[estilos.chipNotif, ativo && estilos.chipAtivo]}>
+                  <Text style={[estilos.textoChip, ativo && estilos.textoChipAtivo]}>
+                    {formatarIntervaloTemporizador(minutos)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <TextInput
+            value={intervaloInput}
+            onChangeText={(texto) => {
+              setFeedbackTemp('');
+              setIntervaloInput(texto);
+              const parsed = parsearInteiroOuFallback(texto, configTemp.intervaloMinutos);
+              setConfigTemp((atual) => ({ ...atual, intervaloMinutos: parsed }));
+            }}
+            placeholder="60"
+            placeholderTextColor={tema.textoTerciario}
+            keyboardType="numeric"
+            accessibilityLabel="Intervalo do temporizador em minutos"
+            style={[estilos.input, estilos.inputIntervaloTemp]}
+          />
+        </View>
+
+        <View style={estilos.gradePrazosTemp}>
+          <View style={estilos.campoPrazoTemp}>
+            <Text style={estilos.rotulo}>Atenção contatos (meses)</Text>
+            <TextInput
+              value={prazoAtencaoInput}
+              onChangeText={(texto) => {
+                setFeedbackTemp('');
+                setPrazoAtencaoInput(texto);
+                const parsed = parsearInteiroOuFallback(texto, configTemp.prazoContatoAtencaoMeses);
+                setConfigTemp((atual) => ({ ...atual, prazoContatoAtencaoMeses: parsed }));
+              }}
+              placeholder="6"
+              placeholderTextColor={tema.textoTerciario}
+              keyboardType="numeric"
+              accessibilityLabel="Prazo de atenção de contatos em meses"
+              style={estilos.input}
+            />
+          </View>
+
+          <View style={estilos.campoPrazoTemp}>
+            <Text style={estilos.rotulo}>Crítico contatos (meses)</Text>
+            <TextInput
+              value={prazoCriticoInput}
+              onChangeText={(texto) => {
+                setFeedbackTemp('');
+                setPrazoCriticoInput(texto);
+                const parsed = parsearInteiroOuFallback(texto, configTemp.prazoContatoCriticoMeses);
+                setConfigTemp((atual) => ({ ...atual, prazoContatoCriticoMeses: parsed }));
+              }}
+              placeholder="8"
+              placeholderTextColor={tema.textoTerciario}
+              keyboardType="numeric"
+              accessibilityLabel="Prazo crítico de contatos em meses"
+              style={estilos.input}
+            />
+          </View>
+
+          <View style={estilos.campoPrazoTemp}>
+            <Text style={estilos.rotulo}>Prazo SIG (meses)</Text>
+            <TextInput
+              value={prazoSigInput}
+              onChangeText={(texto) => {
+                setFeedbackTemp('');
+                setPrazoSigInput(texto);
+                const parsed = parsearInteiroOuFallback(texto, configTemp.prazoRegistroMeses);
+                setConfigTemp((atual) => ({ ...atual, prazoRegistroMeses: parsed }));
+              }}
+              placeholder="6"
+              placeholderTextColor={tema.textoTerciario}
+              keyboardType="numeric"
+              accessibilityLabel="Prazo de atualização SIG em meses"
+              style={estilos.input}
+            />
+          </View>
+        </View>
+
+        <View style={estilos.bloco}>
+          <Text style={estilos.rotulo}>Data de referência base opcional (AAAA-MM-DD)</Text>
+          <TextInput
+            value={dataRefInput}
+            onChangeText={(texto) => {
+              setFeedbackTemp('');
+              setDataRefInput(texto);
+              setConfigTemp((atual) => ({
+                ...atual,
+                dataReferenciaBase: texto.trim() || undefined,
+              }));
+            }}
+            placeholder="AAAA-MM-DD"
+            placeholderTextColor={tema.textoTerciario}
+            autoCapitalize="none"
+            autoCorrect={false}
+            accessibilityLabel="Data de referência base"
+            style={estilos.input}
+          />
+          <View style={estilos.faixaBotoesDataRef}>
+            <Pressable
+              onPress={() => {
+                const hojeIso = new Date().toISOString().slice(0, 10);
+                setFeedbackTemp('');
+                setDataRefInput(hojeIso);
+                setConfigTemp((atual) => ({ ...atual, dataReferenciaBase: hojeIso }));
+              }}
+              accessibilityRole="button"
+              style={estilos.botaoDataRef}>
+              <Text style={estilos.textoBotaoDataRef}>Usar hoje</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setFeedbackTemp('');
+                setDataRefInput('');
+                setConfigTemp((atual) => ({ ...atual, dataReferenciaBase: undefined }));
+              }}
+              accessibilityRole="button"
+              style={estilos.botaoDataRef}>
+              <Text style={estilos.textoBotaoDataRef}>Limpar</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={estilos.bloco}>
+          <Pressable
+            onPress={() => {
+              setFeedbackTemp('');
+              setConfigTemp((atual) => ({
+                ...atual,
+                notificarAoDisparar: !atual.notificarAoDisparar,
+              }));
+            }}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: configTemp.notificarAoDisparar }}
+            accessibilityLabel="Notificar na bandeja ao disparar"
+            style={[
+              estilos.linhaOpcaoNotif,
+              configTemp.notificarAoDisparar && estilos.linhaOpcaoNotifAtiva,
+            ]}>
+            <View style={estilos.textoOpcaoNotif}>
+              <Text style={estilos.tituloOpcaoNotif}>Notificar na bandeja ao disparar</Text>
+              <Text style={estilos.subOpcaoNotif}>
+                Envia alerta local quando o temporizador detectar informes pendentes.
+              </Text>
+            </View>
+            <View
+              style={[
+                estilos.indicadorSwitchNotif,
+                configTemp.notificarAoDisparar && estilos.indicadorSwitchNotifAtivo,
+              ]}>
+              <Text
+                style={[
+                  estilos.textoSwitchNotif,
+                  configTemp.notificarAoDisparar && estilos.textoSwitchNotifAtivo,
+                ]}>
+                {configTemp.notificarAoDisparar ? 'SIM' : 'NÃO'}
+              </Text>
+            </View>
+          </Pressable>
+        </View>
+
+        <View style={estilos.resumoNotifBox}>
+          <Text style={estilos.textoResumoNotif}>
+            {resumirConfigTemporizador(montarConfigTemporizadorAtual(configTemp))}
+          </Text>
+          {feedbackTemp ? <Text style={estilos.textoFeedbackNotif}>{feedbackTemp}</Text> : null}
+        </View>
+
+        <View style={[estilos.linhaBotoes, estreita && estilos.linhaBotoesEmpilhada]}>
+          <Pressable
+            onPress={salvarPreferenciasTemporizador}
+            accessibilityRole="button"
+            style={estilos.botaoPrimario}>
+            <Text style={estilos.textoBotaoPrimario}>Salvar temporizador</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => aoAbrirPainelInformes?.()}
+            accessibilityRole="button"
+            style={estilos.botaoSecundario}>
+            <Text style={estilos.textoBotaoSecundario}>
+              Abrir informes ({totalInformesPendentes})
+            </Text>
+          </Pressable>
+        </View>
+      </Cartao>
+
+      <Cartao tema={tema}>
         <View style={estilos.linhaTituloSecao}>
           <IconeBanco tamanho={16} cor={tema.primaria} />
           <Text style={estilos.tituloSecao}>Campos</Text>
@@ -935,18 +1625,18 @@ const AjustesTela: React.FC<Props> = ({
         </View>
       </Cartao>
 
-      <Text style={estilos.rodape}>NotaDASI · v0.2 · Prefeitura de Porto Velho</Text>
+      <Text style={estilos.rodape}>NotaDASI · v0.5 · Prefeitura de Porto Velho</Text>
     </ScrollView>
   );
 };
 
 const Cartao: React.FC<{ tema: Tema; children: React.ReactNode }> = ({ tema, children }) => {
-  const estilos = criarEstilos(tema);
+  const estilos = criarEstilos(tema, false);
   return <View style={estilos.cartao}>{children}</View>;
 };
 
 const Campo: React.FC<{ tema: Tema; rotulo: string; valor: string }> = ({ tema, rotulo, valor }) => {
-  const estilos = criarEstilos(tema);
+  const estilos = criarEstilos(tema, false);
   return (
     <View style={estilos.bloco}>
       <Text style={estilos.rotulo}>{rotulo}</Text>
@@ -955,7 +1645,7 @@ const Campo: React.FC<{ tema: Tema; rotulo: string; valor: string }> = ({ tema, 
   );
 };
 
-const criarEstilos = (tema: Tema) =>
+const criarEstilos = (tema: Tema, estreita: boolean) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: tema.fundo },
     conteudo: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 40 },
@@ -1033,20 +1723,24 @@ const criarEstilos = (tema: Tema) =>
     linhaBotoesEmpilhada: { flexDirection: 'column' },
     botaoPrimario: {
       flex: 1,
+      minHeight: 44,
       backgroundColor: tema.primaria,
       borderRadius: 12,
       paddingVertical: 13,
       alignItems: 'center',
+      justifyContent: 'center',
     },
     textoBotaoPrimario: { color: tema.textoInvertido, fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
     botaoSecundario: {
       flex: 1,
+      minHeight: 44,
       backgroundColor: tema.superficie,
       borderWidth: 1,
       borderColor: tema.borda,
       borderRadius: 12,
       paddingVertical: 13,
       alignItems: 'center',
+      justifyContent: 'center',
     },
     textoBotaoSecundario: { color: tema.texto, fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
     botaoSecundarioLargo: {
@@ -1081,6 +1775,152 @@ const criarEstilos = (tema: Tema) =>
       color: tema.textoTerciario,
       fontSize: 12,
       marginTop: 24,
+    },
+
+    // Estilos da seção de Notificações
+    cabecalhoNotificacoes: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    pilulaStatusNotif: {
+      minHeight: 36,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 999,
+      borderWidth: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    pilulaStatusNotifAtiva: {
+      backgroundColor: tema.sucessoFundo,
+      borderColor: tema.sucesso,
+    },
+    pilulaStatusNotifInativa: {
+      backgroundColor: tema.superficie,
+      borderColor: tema.borda,
+    },
+    textoPilulaStatusNotif: { fontSize: 12, fontWeight: '700' },
+    textoPilulaStatusNotifAtiva: { color: tema.sucesso },
+    textoPilulaStatusNotifInativa: { color: tema.textoSecundario },
+    textoErroCampo: { fontSize: 11, fontWeight: '600', color: tema.erro, marginTop: 6 },
+    chipNotif: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 999,
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.borda,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    linhaOpcaoNotif: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      minHeight: 52,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 12,
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.borda,
+      marginBottom: 8,
+    },
+    linhaOpcaoNotifAtiva: {
+      backgroundColor: tema.primariaFundo,
+      borderColor: tema.primaria,
+    },
+    textoOpcaoNotif: { flex: 1 },
+    tituloOpcaoNotif: { fontSize: 13, fontWeight: '700', color: tema.texto },
+    subOpcaoNotif: { fontSize: 11, color: tema.textoSecundario, marginTop: 2, lineHeight: 16 },
+    indicadorSwitchNotif: {
+      minWidth: 48,
+      minHeight: 32,
+      paddingHorizontal: 10,
+      borderRadius: 8,
+      backgroundColor: tema.fundoElevado,
+      borderWidth: 1,
+      borderColor: tema.borda,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    indicadorSwitchNotifAtivo: {
+      backgroundColor: tema.primaria,
+      borderColor: tema.primaria,
+    },
+    textoSwitchNotif: { fontSize: 11, fontWeight: '800', color: tema.textoSecundario },
+    textoSwitchNotifAtivo: { color: tema.textoInvertido },
+    gradeOpcoesTipo: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    cardTipoNotif: {
+      flexGrow: 1,
+      flexBasis: '46%',
+      minHeight: 54,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 12,
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.borda,
+      justifyContent: 'center',
+    },
+    cardTipoNotifAtivo: {
+      backgroundColor: tema.primariaFundo,
+      borderColor: tema.primaria,
+    },
+    tituloTipoNotif: { fontSize: 12, fontWeight: '700', color: tema.texto },
+    descTipoNotif: { fontSize: 11, color: tema.textoSecundario, marginTop: 2 },
+    resumoNotifBox: {
+      marginTop: 14,
+      padding: 12,
+      borderRadius: 10,
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.borda,
+    },
+    textoResumoNotif: { fontSize: 12, fontWeight: '600', color: tema.texto },
+    textoFeedbackNotif: { fontSize: 11, fontWeight: '700', color: tema.sucesso, marginTop: 4 },
+    gradePrazosTemp: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 10,
+      marginTop: 12,
+    },
+    inputIntervaloTemp: {
+      marginTop: 10,
+    },
+    campoPrazoTemp: {
+      flexGrow: 1,
+      flexBasis: 100,
+      minWidth: 96,
+    },
+    faixaBotoesDataRef: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginTop: 8,
+    },
+    botaoDataRef: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      backgroundColor: tema.superficie,
+      borderWidth: 1,
+      borderColor: tema.borda,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    textoBotaoDataRef: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: tema.texto,
     },
 
     // Estilos do bloco de Diagnóstico e Aceite do Excel
@@ -1127,8 +1967,9 @@ const criarEstilos = (tema: Tema) =>
       flexWrap: 'wrap',
     },
     cardMetrica: {
-      flex: 1,
-      minWidth: 70,
+      flexGrow: 1,
+      flexBasis: estreita ? '46%' : '22%',
+      minWidth: estreita ? 120 : 70,
       backgroundColor: tema.superficie,
       borderWidth: 1,
       borderColor: tema.borda,

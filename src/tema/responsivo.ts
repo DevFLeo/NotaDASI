@@ -1,22 +1,56 @@
-import { useMemo } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import { useWindowDimensions } from 'react-native';
+import { SafeAreaInsetsContext, type EdgeInsets } from 'react-native-safe-area-context';
+
+/**
+ * Perfis de referência para calibração no Android (One UI / edge-to-edge):
+ * - Samsung Galaxy A54 5G: 1080x2340 px (~403 ppi), ~360x780 dp ou 384x832 dp
+ * - Samsung Galaxy S25 Edge: 1440x3120 px (~513 ppi), ~384x832 dp ou 412x892 dp
+ */
+export const PERFIS_CELULAR_REFERENCIA = {
+  galaxyA54: {
+    nome: 'Samsung Galaxy A54 5G',
+    pixelsFisicos: '1080x2340',
+    viewportsLogicosDp: [
+      { largura: 360, altura: 780 },
+      { largura: 384, altura: 832 },
+    ],
+  },
+  galaxyS25Edge: {
+    nome: 'Samsung Galaxy S25 Edge',
+    pixelsFisicos: '1440x3120',
+    viewportsLogicosDp: [
+      { largura: 384, altura: 832 },
+      { largura: 412, altura: 892 },
+    ],
+  },
+} as const;
+
+const INSETS_ZERO: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+const CONTEXTO_INSETS_FALLBACK = createContext<EdgeInsets | null>(null);
+
+/**
+ * Retorna os insets de área segura do aparelho com fallback seguro para zero
+ * quando renderizado fora de um `<SafeAreaProvider>` (ex.: testes unitários).
+ */
+export const useSafeAreaSegura = (): EdgeInsets =>
+  useContext(SafeAreaInsetsContext ?? CONTEXTO_INSETS_FALLBACK) ?? INSETS_ZERO;
 
 /**
  * Métricas de layout derivadas do tamanho da janela.
  *
- * A ideia é a mesma dos "window size classes" do Material 3: em vez de cada
- * tela decidir sozinha o que é "tela pequena" (hoje o App usa 360, Ajustes usa
- * 400, e o resto não usa nada), existe UM lugar que classifica a janela e todo
- * componente pergunta a ele. Assim o app responde igual em celular estreito,
- * celular em pé, celular deitado e tablet.
+ * A ideia é a mesma dos "window size classes" do Material 3: existe UM lugar
+ * que classifica a janela e todo componente pergunta a ele. Assim o app
+ * responde de forma consistente em celulares compactos e altos (Galaxy A54
+ * 360-384 dp, Galaxy S25 Edge 384-412 dp), paisagem e tablet/PC.
  *
- * Use sempre via `useMetricas()` (ThemeContext) — o valor é calculado uma vez
- * por mudança de janela e compartilhado, em vez de cada componente assinar
- * `useWindowDimensions` por conta própria.
+ * Use sempre via `useMetricas()` (ThemeContext).
  */
 
-/** Abaixo disto é celular estreito: rótulos curtos, espaçamento apertado. */
-export const LIMITE_COMPACTA = 360;
+/** Até aqui é celular em retrato (cobre A54 360-384 dp e S25 Edge 384-412 dp). */
+export const LIMITE_COMPACTA = 420;
+/** Celular compacto estreito (<= 390 dp, ex.: Galaxy A54 padrão 360/384 dp). */
+export const LIMITE_CELULAR_ESTREITO = 390;
 /** A partir daqui cabe mais de uma coluna (tablet, ou celular deitado). */
 export const LIMITE_EXPANDIDA = 600;
 /** A partir daqui cabem três colunas (tablet grande deitado). */
@@ -61,8 +95,14 @@ export type Metricas = {
   paisagem: boolean;
 
   classe: ClasseLargura;
-  /** Celular estreito (<360dp). */
+  /** Celular em retrato (<420dp: cobre Galaxy A54 e Galaxy S25 Edge). */
   compacta: boolean;
+  /** Qualquer largura de celular (<600dp). */
+  eCelular: boolean;
+  /** Celular mais estreito (<=390dp: Galaxy A54 360/384dp ou S25 Edge em zoom 384dp). */
+  celularEstreito: boolean;
+  /** Proporção alongada (>= 2.0 em retrato, típica de 19.5:9 no A54 e S25 Edge). */
+  telaAlta: boolean;
   /** Cabe layout de duas ou mais colunas (>=600dp). */
   expandida: boolean;
 
@@ -115,29 +155,34 @@ export const calcularMetricas = (
   const classe = classificar(largura);
   const paisagem = largura > altura;
   const compacta = classe === 'compacta';
+  const eCelular = largura < LIMITE_EXPANDIDA;
+  const celularEstreito = largura <= LIMITE_CELULAR_ESTREITO;
+  const telaAlta = !paisagem && largura > 0 && altura / largura >= 2.0;
   const expandida = classe === 'expandida' || classe === 'grande';
   const escala = limitarEscalaTexto(escalaTexto);
 
   return {
     // A escala entra na chave do cache de estilos: em degraus fixos, então o
     // número de folhas memorizadas continua pequeno.
-    chave: `${classe}:${paisagem ? 'p' : 'r'}:${escala.toFixed(2)}`,
+    chave: `${classe}:${celularEstreito ? 'e' : 'n'}:${telaAlta ? 'a' : 'c'}:${paisagem ? 'p' : 'r'}:${escala.toFixed(2)}`,
     largura,
     altura,
     paisagem,
     classe,
     compacta,
+    eCelular,
+    celularEstreito,
+    telaAlta,
     expandida,
     colunas: colunasPara(classe),
-    margem: compacta ? 14 : expandida ? 24 : 18,
-    espaco: compacta ? 10 : 14,
+    margem: celularEstreito ? 14 : compacta ? 16 : expandida ? 24 : 18,
+    espaco: celularEstreito ? 10 : compacta ? 12 : 14,
     larguraMaxConteudo: 760,
     larguraMaxModal: expandida ? 640 : largura,
-    // Em paisagem a janela é baixa: o painel precisa de quase toda a altura
-    // para ainda mostrar conteúdo acima do rodapé de botões.
-    alturaMaxModal: paisagem ? '96%' : '88%',
+    // Em paisagem a janela é baixa; em telas 19.5:9 mantemos folga segura para o punch-hole.
+    alturaMaxModal: paisagem ? '96%' : telaAlta ? '86%' : '88%',
     escalaTexto: escala,
-    fonteMaxDensa: compacta ? 1.15 : 1.3,
+    fonteMaxDensa: celularEstreito ? 1.15 : compacta ? 1.2 : 1.3,
   };
 };
 

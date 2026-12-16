@@ -16,6 +16,7 @@ import ListaAnotacoes from '../src/components/ListaAnotacoes';
 import ListaContatos from '../src/components/ListaContatos';
 import ListaRegistros from '../src/components/ListaRegistros';
 import MenuCampos from '../src/components/MenuCampos';
+import { AbaInformesTopo } from '../src/components/PainelInformes';
 import MapaMental from '../src/mapa/MapaMental';
 import Modais from '../src/app/Modais';
 import { useAplicacao } from '../src/app/useAplicacao';
@@ -391,6 +392,14 @@ const CascaPC: React.FC = () => {
           <Text style={estilos.textoBotaoNovaComp}>+ Criar</Text>
         </Pressable>
 
+        {/* Aba superior de Informes e Atualizações */}
+        <AbaInformesTopo
+          totalPendentes={app.resumoInformes.totalPendentes}
+          totalCriticos={app.resumoInformes.totalCriticos}
+          ativoTemporizador={app.configTemporizador.ativo}
+          aoAbrir={app.abrirPainelInformes}
+        />
+
         {/* Alternância Rápida de Tema (Claro / Escuro) */}
         <Pressable
           onPress={alternarTema}
@@ -432,6 +441,29 @@ const CascaPC: React.FC = () => {
           </Pressable>
         ) : null}
       </View>
+
+      {app.faixaAvisoTemporizador ? (
+        <View style={estilos.faixaAvisoTemporizador}>
+          <Text style={estilos.textoFaixaAviso} numberOfLines={1}>
+            {app.faixaAvisoTemporizador}
+          </Text>
+          <View style={estilos.acoesFaixaAviso}>
+            <Pressable
+              onPress={app.abrirPainelInformes}
+              accessibilityRole="button"
+              style={estilos.botaoAbrirFaixaAviso}>
+              <Text style={estilos.textoBotaoAbrirFaixaAviso}>Abrir informes</Text>
+            </Pressable>
+            <Pressable
+              onPress={app.dispensarFaixaAvisoTemporizador}
+              accessibilityRole="button"
+              accessibilityLabel="Dispensar aviso de informes"
+              style={estilos.botaoFecharFaixaAviso}>
+              <IconeX tamanho={14} cor={tema.textoSecundario} />
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
 
       {/* ─────────────────────────────────────────────────────────────
           CORPO PRINCIPAL (Barra Lateral + Painel Redimensionável + Mapa)
@@ -571,6 +603,10 @@ const CascaPC: React.FC = () => {
                     aoCarregarBasePlanilha={app.carregarBasePlanilha}
                     aoRestaurarBasePadrao={app.restaurarBasePadrao}
                     aoSelecionarRegistro={app.setSelecionado}
+                    configTemporizador={app.configTemporizador}
+                    aoSalvarConfigTemporizador={app.salvarConfigTemporizador}
+                    totalInformesPendentes={app.resumoInformes.totalPendentes}
+                    aoAbrirPainelInformes={app.abrirPainelInformes}
                   />
                 ) : (
                   <MenuCampos
@@ -673,13 +709,16 @@ const CascaPC: React.FC = () => {
         </View>
       </Modal>
 
-      <Modais app={app} ocultarMenuCampos />
+      <Modais
+        app={app}
+        ocultarMenuCampos
+        aoAbrirAjustes={() => guardarPainel('ajustes')}
+      />
     </View>
   );
 };
 
 const LinhaAtalho: React.FC<{ tecla: string; descricao: string }> = ({ tecla, descricao }) => {
-  const tema = useTema();
   const estilos = useEstilos(criarEstilosPC);
   return (
     <View style={estilos.linhaAtalhoItem}>
@@ -931,6 +970,54 @@ const criarEstilosPC = criarEstilos((tema) => ({
   papelConta: { color: tema.primaria, fontSize: 8, fontWeight: '800' },
 
   corpo: { flex: 1, flexDirection: 'row', minHeight: 0 },
+  faixaAvisoTemporizador: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: tema.alertaFundo,
+    borderBottomWidth: 1,
+    borderBottomColor: tema.borda,
+  },
+  textoFaixaAviso: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 12,
+    fontWeight: '700',
+    color: tema.alerta,
+  },
+  acoesFaixaAviso: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  botaoAbrirFaixaAviso: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    backgroundColor: tema.fundoElevado,
+    borderWidth: 1,
+    borderColor: tema.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoBotaoAbrirFaixaAviso: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: tema.texto,
+  },
+  botaoFecharFaixaAviso: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: tema.fundoElevado,
+    borderWidth: 1,
+    borderColor: tema.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 
   barra: {
     paddingHorizontal: 8,

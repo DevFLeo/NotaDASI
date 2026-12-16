@@ -5,7 +5,8 @@ import {
   type Campo,
 } from '../data/campos';
 import type { ContatoIntegrado } from '../data/contatosIntegrados';
-import { calcularSituacao, corPorSituacao, type Registro } from '../data/registros';
+import { corHexPorColunaKanban, obterColunaKanban } from '../data/kanban';
+import { calcularSituacao, type Registro } from '../data/registros';
 
 export type TipoNo = 'raiz' | 'setor' | 'competencia' | 'anotacao' | 'contato';
 
@@ -173,7 +174,7 @@ export const montarMapa = (
         largura: LARGURA_COMPETENCIA,
         altura: ALTURA_COMPETENCIA,
         registro: reg,
-        cor: corPorSituacao[calcularSituacao(reg)],
+        cor: corHexPorColunaKanban[obterColunaKanban(reg)],
       };
       nos.push(noComp);
       ligacoes.push({
